@@ -1,0 +1,192 @@
+.flashcards-study {
+  --oq-study-accent: var(--color-indigo-oq);
+  --flashcard-height: clamp(17rem, 47svh, 28rem);
+  --flashcard-radius: 1.5rem;
+  --flashcard-stack: #e7eaff;
+  --flashcard-known: #137350;
+  --flashcard-learning: #9b4726;
+  background-image: radial-gradient(ellipse at top, #e9edff 0, transparent 44rem);
+}
+
+[data-theme='dark'] .flashcards-study {
+  --oq-study-accent: #b7c1ff;
+  --flashcard-stack: #252852;
+  --flashcard-known: #75deb3;
+  --flashcard-learning: #ffb69c;
+  background-image: radial-gradient(ellipse at top, #1d2149 0, transparent 44rem);
+}
+
+.flashcards-session {
+  padding-block-start: clamp(1.25rem, 5svh, 3rem);
+}
+
+.flashcard-stack::before,
+.flashcard-stack::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 1rem 0.65rem -0.42rem;
+  border: 1px solid var(--oq-line);
+  border-radius: var(--flashcard-radius);
+  background: var(--flashcard-stack);
+}
+
+.flashcard-stack::before {
+  inset: 1rem 1.3rem -0.82rem;
+  opacity: 0.68;
+}
+
+.flashcard-flip {
+  height: var(--flashcard-height);
+  perspective: 1400px;
+  box-shadow: 0 20px 40px -30px #2525668c;
+}
+
+.flashcard-face {
+  grid-template-rows: 3.75rem minmax(0, 1fr) 3.25rem;
+  border: 1px solid var(--oq-line);
+  border-radius: var(--flashcard-radius);
+  background: var(--oq-surface);
+}
+
+.flashcard-face-back {
+  border-color: color-mix(in srgb, var(--oq-study-accent) 26%, var(--oq-line));
+  background: linear-gradient(150deg, var(--flashcard-stack), var(--oq-surface) 75%);
+}
+
+.flashcard-side {
+  align-self: center;
+  justify-self: start;
+  margin: 0.45rem 0 0 1rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--oq-study-accent) 10%, transparent);
+  color: var(--oq-study-accent);
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.flashcard-content {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin: 0.55rem clamp(0.9rem, 4vw, 4rem);
+  text-align: center;
+  font-weight: 600;
+  line-height: 1.23;
+}
+
+.flashcard-flip-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--oq-line) 70%, transparent);
+  border-radius: 0 0 var(--flashcard-radius) var(--flashcard-radius);
+  color: var(--oq-study-accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color 150ms;
+}
+
+.flashcard-flip:is(:hover, :focus-visible) .flashcard-flip-label {
+  background: color-mix(in srgb, var(--oq-study-accent) 6%, transparent);
+}
+
+.flashcards-card-tool {
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid color-mix(in srgb, var(--oq-line) 78%, transparent);
+  background: color-mix(in srgb, var(--oq-surface) 75%, transparent);
+}
+
+.flashcards-card-tool:hover,
+.flashcards-tool:hover,
+.flashcards-utility:hover {
+  background: color-mix(in srgb, var(--oq-study-accent) 9%, var(--oq-surface));
+}
+
+.flashcards-card-tool[data-active='true'],
+.flashcards-tool[data-active='true'] {
+  background: color-mix(in srgb, var(--oq-study-accent) 14%, var(--oq-surface));
+  color: var(--oq-study-accent);
+}
+
+.flashcards-known {
+  --flashcard-status: var(--flashcard-known);
+}
+
+.flashcards-learning {
+  --flashcard-status: var(--flashcard-learning);
+}
+
+.flashcards-status,
+.flashcards-verdict {
+  background: color-mix(in srgb, var(--flashcard-status) 10%, var(--oq-surface));
+  color: var(--flashcard-status);
+}
+
+.flashcards-status {
+  border-radius: 0.5rem;
+  padding: 0.28rem 0.6rem;
+}
+
+.flashcards-verdict {
+  border: 1px solid color-mix(in srgb, var(--flashcard-status) 26%, var(--oq-line));
+}
+
+.flashcards-verdict:hover {
+  background: color-mix(in srgb, var(--flashcard-status) 17%, var(--oq-surface));
+}
+
+.flashcards-utility {
+  color: var(--oq-text-soft);
+}
+
+.flashcards-keyboard-hint {
+  display: none;
+}
+
+@media (min-width: 640px) and (hover: hover) and (pointer: fine) {
+  .flashcards-keyboard-hint {
+    display: block;
+  }
+}
+
+.flashcards-complete {
+  min-height: var(--flashcard-height);
+  border-radius: var(--flashcard-radius);
+  box-shadow: var(--oq-shadow);
+}
+
+.flashcards-complete .flashcards-status {
+  border-radius: 1rem;
+}
+
+@media (min-width: 640px) {
+  .flashcards-session {
+    padding-block-start: clamp(1.5rem, 8svh, 5rem);
+  }
+
+  .flashcard-face {
+    grid-template-rows: 4.5rem minmax(0, 1fr) 3.75rem;
+  }
+
+  .flashcard-side {
+    margin-left: 1.4rem;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .flashcards-study {
+    --flashcard-height: 15rem;
+  }
+
+  .flashcards-session {
+    padding-block-start: 1rem;
+  }
+}

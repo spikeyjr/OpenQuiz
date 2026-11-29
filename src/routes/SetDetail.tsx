@@ -54,14 +54,17 @@ export default function SetDetail() {
   const starredCount = set.terms.filter((t) => t.starred).length
 
   return (
-    <Page width="max-w-[1100px]">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <Page
+      width="max-w-[1100px]"
+      className="pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]"
+    >
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-3xl font-extrabold leading-tight">{set.title}</h1>
+          <h1 className="text-3xl font-bold leading-tight [overflow-wrap:anywhere] sm:text-4xl">{set.title}</h1>
           {set.description && (
             <p className="mt-2 max-w-2xl text-sm text-[var(--oq-text-soft)]">{set.description}</p>
           )}
-          <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-[var(--oq-text-faint)]">
+          <p className="mt-2 text-sm font-medium text-[var(--oq-text-soft)]">
             {pluralize(set.terms.length, 'term')}
             {starredCount > 0 && ` · ${starredCount} starred`}
           </p>
@@ -130,7 +133,7 @@ export default function SetDetail() {
       )}
 
       <section className="mt-8">
-        <h2 className="sr-only">Study modes</h2>
+        <h2 className="mb-3 text-lg font-bold sm:mb-4">Study modes</h2>
         <ModeTiles setId={set.id} />
       </section>
 
@@ -153,10 +156,10 @@ export default function SetDetail() {
           {visibleTerms.map((term) => (
             <li
               key={term.id}
-              className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-xl border border-[var(--oq-line)] bg-[var(--oq-surface)] px-5 py-4 sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)_auto]"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-2xl border border-[var(--oq-line)] bg-[var(--oq-surface)] px-4 py-3 sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)_auto] sm:gap-x-4 sm:px-5"
             >
-              <span className="font-semibold">{term.term}</span>
-              <span className="col-span-2 border-l-0 text-sm text-[var(--oq-text-soft)] sm:col-span-1 sm:border-l sm:border-[var(--oq-line)] sm:pl-5">
+              <span dir="auto" className="whitespace-pre-wrap font-semibold [overflow-wrap:anywhere]">{term.term}</span>
+              <span dir="auto" className="col-span-2 row-start-2 whitespace-pre-wrap text-sm text-[var(--oq-text-soft)] [overflow-wrap:anywhere] sm:col-span-1 sm:row-start-auto sm:border-l sm:border-[var(--oq-line)] sm:pl-5">
                 {term.definition}
               </span>
               <span className="flex items-center gap-1 justify-self-end">

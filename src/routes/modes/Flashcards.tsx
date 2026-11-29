@@ -2,13 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ModeChrome, ModeLoading, NotEnoughTerms } from '../../components/study/ModeChrome'
-import { CardText, FlipCard } from '../../components/study/FlipCard'
+import { FlipCard } from '../../components/study/FlipCard'
 import { Button, IconButton } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
+import { ProgressBar } from '../../components/ui/Progress'
 import { Segmented, Toggle } from '../../components/ui/Toggle'
 import {
   IconArrowLeft,
   IconArrowRight,
+  IconCards,
   IconCheck,
   IconClose,
   IconPause,
@@ -25,7 +27,7 @@ import { setKnown } from '../../store/progress'
 import { toggleStar } from '../../store/sets'
 import { useSettings } from '../../store/useSettings'
 import { speak } from '../../lib/tts'
-import type { PromptSide } from '../../lib/types'
+import { pluralize } from '../../lib/format'
 
 type Sorted = Record<string, 'known' | 'learning'>
 
@@ -57,10 +59,25 @@ export default function Flashcards() {
   const current = deck[index]
   const finished = index >= deck.length && deck.length > 0
 
-  const promptSide: PromptSide = settings.promptSide
-  const frontText = current ? (promptSide === 'term' ? current.term : current.definition) : ''
-  const backText = current ? (promptSide === 'term' ? current.definition : current.term) : ''
-  const frontLang = set ? (promptSide === 'term' ? set.termLang : set.defLang) : 'en-US'
+  const term = { label: 'Term', text: current?.term ?? '', lang: set?.termLang ?? 'en-US' }
+  const definition = { label: 'Definition', text: current?.definition ?? '', lang: set?.defLang ?? 'en-US' }
+  const [front, back] = settings.promptSide === 'term' ? [term, definition] : [definition, term]
+
+  function readCurrentSide() {
+    const side = flipped ? back : front
+    speak(side.text, side.lang)
+  }
+
+  function flipFromKeyboard(event: KeyboardEvent) {
+    const target = event.target
+    const interactive = target instanceof Element && target.closest(
+      'button, a[href], input, textarea, select, [contenteditable], [role="button"]',
+    )
+    if (event.defaultPrevented || !current || interactive) return
+
+    event.preventDefault()
+    if (!event.repeat) setFlipped((f) => !f)
+  }
 
   const tally = useMemo(() => {
     const values = Object.values(sorted)
@@ -121,29 +138,35 @@ export default function Flashcards() {
   useKeyboard({
     ArrowLeft: () => go(-1),
     ArrowRight: () => go(1),
-    ' ': () => setFlipped((f) => !f),
-    Enter: () => setFlipped((f) => !f),
+    '! ': flipFromKeyboard,
+    '!Enter': flipFromKeyboard,
     a: () => sortMode && void sortCurrent('learning'),
     d: () => sortMode && void sortCurrent('known'),
-    s: () => current && speak(frontText, frontLang),
-  })
+    s: readCurrentSide,
+  }, !optionsOpen && !loading && deck.length > 0)
 
   if (loading) return <ModeLoading />
   if (!set) return <NotFound />
   if (set.terms.length === 0) return <NotEnoughTerms setId={id} need={1} />
+
+  const position = Math.min(index + 1, deck.length)
+  const lastCard = position === deck.length
 
   return (
     <ModeChrome
       setId={id}
       title="Flashcards"
       subtitle={set.title}
-      progress={{ value: Math.min(index, deck.length), max: deck.length }}
+      icon={<IconCards />}
+      className="flashcards-study"
       onSettings={() => setOptionsOpen(true)}
       actions={
         <>
           <IconButton
             label={shuffled ? 'Turn shuffle off' : 'Shuffle cards'}
             active={shuffled}
+            data-active={shuffled}
+            className="flashcards-tool"
             onClick={() => {
               setShuffled((s) => !s)
               setSeed(Date.now() % 100000)
@@ -156,6 +179,8 @@ export default function Flashcards() {
           <IconButton
             label={autoplay ? 'Pause autoplay' : 'Play cards automatically'}
             active={autoplay}
+            data-active={autoplay}
+            className="flashcards-tool"
             onClick={() => setAutoplay((p) => !p)}
           >
             {autoplay ? <IconPause /> : <IconPlay />}
@@ -163,47 +188,57 @@ export default function Flashcards() {
         </>
       }
     >
-      <div className="mx-auto flex w-full max-w-[860px] flex-1 flex-col px-4 pb-10 sm:px-6">
-        {sortMode && !finished && (
-          <div className="mb-4 flex items-center justify-between text-sm font-bold">
-            <span className="rounded-full bg-coral-soft px-3 py-1 text-[#a63a28]">
-              {tally.learning} still learning
-            </span>
-            <span className="rounded-full bg-mint-soft px-3 py-1 text-[#12794a]">
-              {tally.known} know
-            </span>
+      <div className="flashcards-session mx-auto w-full max-w-[910px] px-4 pb-8 sm:px-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 sm:mb-5">
+          <div className="flex min-w-44 flex-1 items-center gap-3 text-sm font-semibold sm:gap-4">
+            <span className="shrink-0 text-[var(--oq-text-soft)]">Card</span>
+            <span className="shrink-0 tabular-nums" aria-live="polite">{position} / {deck.length}</span>
+            <ProgressBar
+              label="Deck position"
+              value={position}
+              max={deck.length}
+              height="h-1.5"
+              color="var(--oq-study-accent)"
+            />
           </div>
-        )}
+          {sortMode && !finished && (
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold" aria-live="polite">
+              <span className="flashcards-status flashcards-learning">{tally.learning} still learning</span>
+              <span className="flashcards-status flashcards-known">{tally.known} know</span>
+            </div>
+          )}
+        </div>
 
-        <div className="relative flex flex-1 items-center">
-          <AnimatePresence mode="wait" custom={direction}>
+        <div className="relative">
+          <AnimatePresence mode="wait" initial={false}>
             {finished ? (
               <motion.div
                 key="done"
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="w-full rounded-2xl border border-[var(--oq-line)] bg-[var(--oq-surface)] px-8 py-14 text-center oq-shadow"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="flashcards-complete grid w-full place-items-center border border-[var(--oq-line)] bg-[var(--oq-surface)] px-4 py-10 text-center sm:px-8 sm:py-12"
               >
-                <h2 className="text-2xl font-extrabold">You finished the deck</h2>
-                {sortMode ? (
-                  <p className="mt-3 text-sm text-[var(--oq-text-soft)]">
-                    {tally.known} known · {tally.learning} still learning
+                <div>
+                  <div className="flashcards-known flashcards-status mx-auto grid size-14 place-items-center">
+                    <IconCheck width={26} height={26} />
+                  </div>
+                  <h2 className="mt-4 text-2xl font-bold sm:text-3xl">You finished the deck</h2>
+                  <p className="mt-2 text-sm text-[var(--oq-text-soft)]">
+                    {sortMode
+                      ? `${tally.known} known · ${tally.learning} still learning`
+                      : `${pluralize(deck.length, 'card')} reviewed`}
                   </p>
-                ) : (
-                  <p className="mt-3 text-sm text-[var(--oq-text-soft)]">
-                    {deck.length} cards reviewed
-                  </p>
-                )}
-                <div className="mt-8 flex flex-wrap justify-center gap-3">
-                  <Button onClick={() => restart()}>Study again</Button>
-                  {tally.learning > 0 && (
-                    <Button variant="secondary" onClick={() => restart(true)}>
-                      Review the {tally.learning} you missed
+                  <div className="mt-7 flex flex-wrap justify-center gap-3">
+                    <Button onClick={() => restart()}>Study again</Button>
+                    {tally.learning > 0 && (
+                      <Button variant="secondary" onClick={() => restart(true)}>
+                        Review the {tally.learning} you missed
+                      </Button>
+                    )}
+                    <Button variant="ghost" onClick={() => navigate(`/set/${id}/learn`)}>
+                      Try Learn mode
                     </Button>
-                  )}
-                  <Button variant="ghost" onClick={() => navigate(`/set/${id}/learn`)}>
-                    Try Learn mode
-                  </Button>
+                  </div>
                 </div>
               </motion.div>
             ) : (
@@ -213,49 +248,25 @@ export default function Flashcards() {
                   direction={direction}
                   flipped={flipped}
                   onFlip={() => setFlipped((f) => !f)}
-                  topLeft={
-                    <IconButton
-                      label="Read aloud"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        speak(flipped ? backText : frontText, frontLang)
-                      }}
-                    >
-                      <IconSound width={18} height={18} />
-                    </IconButton>
-                  }
-                  topRight={
-                    <IconButton
-                      label={current.starred ? 'Unstar this card' : 'Star this card'}
-                      size="sm"
-                      active={current.starred}
-                      onClick={async (e) => {
-                        e.stopPropagation()
-                        await toggleStar(id, current.id)
-                        await reloadSet()
-                      }}
-                    >
-                      <IconStar width={18} height={18} filled={current.starred} />
-                    </IconButton>
-                  }
-                  front={
+                  front={front}
+                  back={back}
+                  actions={
                     <>
-                      <span className="absolute top-16 text-[11px] font-bold uppercase tracking-widest text-[var(--oq-text-faint)]">
-                        {promptSide === 'term' ? 'Term' : 'Definition'}
-                      </span>
-                      <CardText>{frontText}</CardText>
-                      <span className="absolute bottom-6 text-xs text-[var(--oq-text-faint)]">
-                        Click or press Space to flip
-                      </span>
-                    </>
-                  }
-                  back={
-                    <>
-                      <span className="absolute top-16 text-[11px] font-bold uppercase tracking-widest text-[var(--oq-text-faint)]">
-                        {promptSide === 'term' ? 'Definition' : 'Term'}
-                      </span>
-                      <CardText>{backText}</CardText>
+                      <IconButton label="Read aloud" className="flashcards-card-tool" onClick={readCurrentSide}>
+                        <IconSound width={18} height={18} />
+                      </IconButton>
+                      <IconButton
+                        label={current.starred ? 'Unstar this card' : 'Star this card'}
+                        className="flashcards-card-tool"
+                        active={current.starred}
+                        data-active={current.starred}
+                        onClick={async () => {
+                          await toggleStar(id, current.id)
+                          await reloadSet()
+                        }}
+                      >
+                        <IconStar width={18} height={18} filled={current.starred} />
+                      </IconButton>
                     </>
                   }
                 />
@@ -265,74 +276,75 @@ export default function Flashcards() {
         </div>
 
         {!finished && (
-          <div className="mt-6">
+          <>
             {sortMode ? (
-              <div className="flex items-center justify-center gap-4">
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
                 <Button
-                  variant="secondary"
-                  size="lg"
-                  className="!border-coral !text-coral !shadow-[0_4px_0_0_var(--color-coral)]"
-                  icon={<IconClose />}
+                  variant="ghost"
+                  className="flashcards-verdict flashcards-learning"
+                  icon={<IconClose width={17} height={17} />}
                   onClick={() => void sortCurrent('learning')}
                 >
                   Still learning
                 </Button>
-                <span className="text-sm font-bold text-[var(--oq-text-faint)]">
-                  {Math.min(index + 1, deck.length)} / {deck.length}
-                </span>
                 <Button
-                  variant="secondary"
-                  size="lg"
-                  className="!border-mint !text-mint !shadow-[0_4px_0_0_var(--color-mint)]"
-                  icon={<IconCheck />}
+                  variant="ghost"
+                  className="flashcards-verdict flashcards-known"
+                  icon={<IconCheck width={17} height={17} />}
                   onClick={() => void sortCurrent('known')}
                 >
                   Know it
                 </Button>
               </div>
             ) : (
-              <div className="flex items-center justify-center gap-6">
-                <IconButton
-                  label="Previous card"
+              <div className="mt-8 flex items-center justify-center gap-3">
+                <Button
+                  variant="secondary"
+                  icon={<IconArrowLeft width={18} height={18} />}
+                  aria-label="Previous card"
                   onClick={() => go(-1)}
                   disabled={index === 0}
-                  className="!h-12 !w-12 border border-[var(--oq-line)]"
                 >
-                  <IconArrowLeft />
-                </IconButton>
-                <span className="min-w-[72px] text-center text-sm font-bold">
-                  {Math.min(index + 1, deck.length)} / {deck.length}
-                </span>
-                <IconButton
-                  label="Next card"
+                  Previous
+                </Button>
+                <Button
+                  iconRight={<IconArrowRight width={18} height={18} />}
+                  aria-label={lastCard ? 'Finish deck' : 'Next card'}
                   onClick={() => go(1)}
-                  className="!h-12 !w-12 border border-[var(--oq-line)]"
                 >
-                  <IconArrowRight />
-                </IconButton>
+                  {lastCard ? 'Finish' : 'Next'}
+                </Button>
               </div>
             )}
 
-            <div className="mt-5 flex items-center justify-center gap-2">
-              <button
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2">
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => {
                   setSortMode((s) => !s)
                   setSorted({})
                 }}
-                className="rounded-lg px-3 py-1.5 text-xs font-bold text-[var(--oq-text-soft)] hover:bg-[var(--oq-surface)]"
+                className="flashcards-utility"
               >
                 {sortMode ? 'Just flip through' : 'Sort by Know / Still learning'}
-              </button>
+              </Button>
               {index > 0 && (
-                <button
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="flashcards-utility"
+                  icon={<IconUndo width={15} height={15} />}
                   onClick={() => restart()}
-                  className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-[var(--oq-text-soft)] hover:bg-[var(--oq-surface)]"
                 >
-                  <IconUndo width={14} height={14} /> Start over
-                </button>
+                  Start over
+                </Button>
               )}
             </div>
-          </div>
+            <p className="flashcards-keyboard-hint mt-1 text-center text-xs text-[var(--oq-text-soft)]">
+              Click or press Space to flip
+            </p>
+          </>
         )}
       </div>
 
@@ -357,6 +369,7 @@ export default function Flashcards() {
               setShuffled(v)
               setSeed(Date.now() % 100000)
               setIndex(0)
+              setFlipped(false)
             }}
           />
           <Toggle
@@ -366,6 +379,7 @@ export default function Flashcards() {
             onChange={(v) => {
               setStarredOnly(v)
               setIndex(0)
+              setFlipped(false)
             }}
           />
           <Toggle

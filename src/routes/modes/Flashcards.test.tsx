@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import Flashcards from './Flashcards'
-import { clearDb, renderAtSetRoute, seedSet } from '../../test/helpers'
+import { clearDb, renderAtSetRoute, seedSet, setSettings } from '../../test/helpers'
 import { loadProgress } from '../../store/progress'
 
 beforeEach(async () => {
@@ -26,6 +26,43 @@ describe('Flashcards', () => {
     expect(screen.getByText('powerhouse of the cell')).toBeInTheDocument()
     await user.click(card)
     expect(await screen.findByRole('button', { name: /show term/i })).toBeInTheDocument()
+  })
+
+  it('flips once per key press when the card has focus', async () => {
+    const user = userEvent.setup()
+    render()
+    const card = await screen.findByRole('button', { name: 'Show definition' })
+    card.focus()
+
+    await user.keyboard('{Enter}')
+    expect(card).toHaveAccessibleName('Show term')
+    await user.keyboard(' ')
+    expect(card).toHaveAccessibleName('Show definition')
+  })
+
+  it('reads and stars the visible side without flipping it', async () => {
+    const user = userEvent.setup()
+    await seedSet({ termLang: 'es-ES', defLang: 'en-US' })
+    await setSettings({ promptSide: 'definition' })
+    const speech = vi.spyOn(window.speechSynthesis, 'speak')
+
+    try {
+      render()
+      const card = await screen.findByRole('button', { name: 'Show term' })
+      expect(card).toHaveAccessibleDescription('powerhouse of the cell')
+      await user.click(card)
+      expect(card).toHaveAccessibleDescription('mitochondria')
+
+      await user.click(screen.getByRole('button', { name: 'Read aloud' }))
+      expect(speech).toHaveBeenCalledWith(expect.objectContaining({ text: 'mitochondria', lang: 'es-ES' }))
+
+      screen.getByRole('button', { name: 'Star this card' }).focus()
+      await user.keyboard(' ')
+      expect(await screen.findByRole('button', { name: 'Unstar this card' })).toBeInTheDocument()
+      expect(card).toHaveAccessibleName('Show definition')
+    } finally {
+      speech.mockRestore()
+    }
   })
 
   it('advances and goes back through the deck', async () => {
