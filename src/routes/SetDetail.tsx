@@ -6,6 +6,7 @@ import { Button, ButtonLink, IconButton } from '../components/ui/Button'
 import { Menu } from '../components/ui/Menu'
 import { Modal } from '../components/ui/Modal'
 import { ShareModal } from '../components/ShareModal'
+import { SetDescription } from '../components/SetDescription'
 import { ProgressBar } from '../components/ui/Progress'
 import { Segmented } from '../components/ui/Toggle'
 import {
@@ -61,9 +62,7 @@ export default function SetDetail() {
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:gap-4">
         <div className="min-w-0">
           <h1 className="text-3xl font-bold leading-tight [overflow-wrap:anywhere] sm:text-4xl">{set.title}</h1>
-          {set.description && (
-            <p className="mt-2 max-w-2xl text-sm text-[var(--oq-text-soft)]">{set.description}</p>
-          )}
+          <SetDescription text={set.description} className="mt-3 max-w-2xl" />
           <p className="mt-2 text-sm font-medium text-[var(--oq-text-soft)]">
             {pluralize(set.terms.length, 'term')}
             {starredCount > 0 && ` · ${starredCount} starred`}

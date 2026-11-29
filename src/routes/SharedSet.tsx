@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { Page } from '../components/layout/AppShell'
 import { Button, ButtonLink } from '../components/ui/Button'
+import { SetDescription } from '../components/SetDescription'
 import { decodeSet, payloadToSet, type SharePayload } from '../lib/shareLink'
 import { saveSet } from '../store/sets'
 import { pluralize } from '../lib/format'
@@ -58,9 +59,7 @@ export default function SharedSet() {
           Shared with you
         </p>
         <h1 className="mt-2 text-3xl font-extrabold">{preview.title}</h1>
-        {preview.description && (
-          <p className="mt-2 text-sm text-[var(--oq-text-soft)]">{preview.description}</p>
-        )}
+        <SetDescription text={preview.description} className="mt-3" />
         <p className="mt-3 text-xs font-semibold text-[var(--oq-text-faint)]">
           {pluralize(preview.terms.length, 'term')} · nothing is saved until you add it
         </p>

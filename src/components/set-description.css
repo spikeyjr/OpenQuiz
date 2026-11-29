@@ -1,0 +1,85 @@
+.set-description {
+  color: var(--oq-text-soft);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.set-description > * + * {
+  margin-block-start: 0.75em;
+}
+
+.set-description :is(p, li) {
+  white-space: pre-line;
+}
+
+.set-description :is(h2, h3, h4, h5, h6, strong) {
+  color: var(--oq-text);
+  font-weight: 600;
+}
+
+.set-description :is(h2, h3, h4, h5, h6) {
+  font-size: 1.05rem;
+  line-height: 1.35;
+}
+
+.set-description :is(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+
+.set-description ul {
+  list-style: disc;
+}
+
+.set-description ol {
+  list-style: decimal;
+}
+
+.set-description li + li {
+  margin-block-start: 0.2em;
+}
+
+.set-description blockquote {
+  border-inline-start: 2px solid var(--oq-line);
+  padding-inline-start: 0.9em;
+}
+
+.set-description pre {
+  overflow-x: auto;
+  border: 1px solid var(--oq-line);
+  border-radius: 0.5rem;
+  padding: 0.75em 1em;
+  background: var(--oq-bg);
+}
+
+.set-description a {
+  color: var(--color-indigo-oq);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+[data-theme='dark'] .set-description a {
+  color: var(--color-plum);
+}
+
+.set-description-compact {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.set-description-compact > * + *,
+.set-description-compact li + li {
+  margin-block-start: 0;
+}
+
+.set-description-compact :is(h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.set-description-compact pre {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  white-space: pre-wrap;
+}

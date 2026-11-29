@@ -6,6 +6,7 @@ import { Button, IconButton } from '../components/ui/Button'
 import { IconClose, IconPlus, IconShuffle, IconTrash } from '../components/ui/Icon'
 import { Textarea, UnderlineInput } from '../components/ui/Input'
 import { ImportModal } from '../components/ImportModal'
+import { SetDescription } from '../components/SetDescription'
 import { blankSet, blankTerm, getSet, saveSet } from '../store/sets'
 import { LANGUAGES } from '../lib/tts'
 import type { StudySet, Term } from '../lib/types'
@@ -56,6 +57,7 @@ export default function EditSet() {
 
   if (!set) return <Page />
 
+  const description = set.description ?? ''
   const patch = (changes: Partial<StudySet>) => setSet({ ...set, ...changes })
 
   const patchTerm = (termId: string, changes: Partial<Term>) =>
@@ -101,13 +103,30 @@ export default function EditSet() {
           caption="Title"
           aria-label="Set title"
         />
-        <Textarea
-          rows={2}
-          value={set.description}
-          onChange={(e) => patch({ description: e.target.value })}
-          placeholder="Add a description..."
-          aria-label="Set description"
-        />
+        <div>
+          <label htmlFor="set-description" className="mb-2 block text-sm font-semibold">
+            Set description
+          </label>
+          <Textarea
+            id="set-description"
+            rows={4}
+            value={description}
+            onChange={(e) => patch({ description: e.target.value })}
+            placeholder="What does this set cover?"
+            aria-describedby="set-description-help"
+          />
+          <p id="set-description-help" className="mt-1 text-xs text-[var(--oq-text-soft)]">
+            Use <code>**bold**</code>, <code>## Heading</code>, or <code>-</code> for bullets.
+          </p>
+          {description.trim() && (
+            <details className="mt-3 rounded-xl border border-[var(--oq-line)] bg-[var(--oq-surface)]">
+              <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm font-semibold">
+                Preview description
+              </summary>
+              <SetDescription text={description} className="border-t border-[var(--oq-line)] p-4" />
+            </details>
+          )}
+        </div>
         <div className="flex flex-wrap gap-6">
           <LanguageSelect
             label="Term language"

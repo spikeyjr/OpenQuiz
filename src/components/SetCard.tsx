@@ -3,6 +3,7 @@ import { motion } from 'motion/react'
 import { pluralize, formatRelative } from '../lib/format'
 import type { StudySet } from '../lib/types'
 import { ProgressBar } from './ui/Progress'
+import { SetDescription } from './SetDescription'
 
 interface SetCardProps {
   set: StudySet
@@ -21,11 +22,7 @@ export function SetCard({ set, masteredPercent, folderName }: SetCardProps) {
           {pluralize(set.terms.length, 'term')}
         </span>
         <h3 className="mt-3 line-clamp-2 text-[17px] font-bold leading-snug">{set.title}</h3>
-        {set.description && (
-          <p className="mt-1.5 line-clamp-2 text-[13px] text-[var(--oq-text-soft)]">
-            {set.description}
-          </p>
-        )}
+        <SetDescription text={set.description} compact className="mt-1.5" />
         <div className="mt-auto pt-4">
           {masteredPercent !== undefined && masteredPercent > 0 && (
             <div className="mb-3">
