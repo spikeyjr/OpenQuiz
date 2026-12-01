@@ -126,7 +126,7 @@ let setUrl = ''
   // Record some study progress so we can prove that persists too.
   await step('studying records progress', async () => {
     await page.goto(`${setUrl}/flashcards`, { waitUntil: 'networkidle' })
-    await page.getByRole('button', { name: /sort by know/i }).click()
+    await page.getByRole('button', { name: 'Track answers' }).click()
     await page.getByRole('button', { name: /know it/i }).click()
     await page.waitForTimeout(600)
     const { progress } = await readDb(page)

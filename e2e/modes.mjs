@@ -79,7 +79,7 @@ await step('flashcards: flips both ways, navigates, and sorts', async () => {
   await page.getByRole('button', { name: 'Previous card' }).click()
   await page.getByText('1 / 6').waitFor({ timeout: 5000 })
 
-  await page.getByRole('button', { name: /sort by know/i }).click()
+  await page.getByRole('button', { name: 'Track answers' }).click()
   await page.getByRole('button', { name: /know it/i }).click()
   await page.getByText('1 know').waitFor({ timeout: 5000 })
   await page.getByRole('button', { name: /still learning/i }).click()

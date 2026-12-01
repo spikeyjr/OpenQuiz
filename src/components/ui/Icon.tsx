@@ -67,6 +67,9 @@ export const IconCards = (p: P) => (
     <rect x="3" y="6" width="13" height="14" rx="2" /><path d="M8 3h11a2 2 0 0 1 2 2v11" />
   </svg>
 )
+export const IconClock = (p: P) => (
+  <svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+)
 export const IconBrain = (p: P) => (
   <svg {...base(p)}>
     <path d="M12 5a3 3 0 0 0-6 0 3 3 0 0 0-2 5 3 3 0 0 0 1 5 3 3 0 0 0 4 3 3 3 0 0 0 3 1z" />

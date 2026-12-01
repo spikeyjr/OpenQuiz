@@ -7,6 +7,7 @@ import { Menu } from '../components/ui/Menu'
 import { Modal } from '../components/ui/Modal'
 import { ShareModal } from '../components/ShareModal'
 import { SetDescription } from '../components/SetDescription'
+import { FlashcardAccuracy, FlashcardReadiness } from '../components/study/FlashcardReadiness'
 import { ProgressBar } from '../components/ui/Progress'
 import { Segmented } from '../components/ui/Toggle'
 import {
@@ -20,34 +21,39 @@ import {
 import NotFound from './NotFound'
 import { useAsync } from '../hooks/useAsync'
 import { deleteSet, duplicateSet, getSet, listFolders, moveSetToFolder, toggleStar } from '../store/sets'
-import { loadProgress, resetProgress } from '../store/progress'
+import { loadFlashcardTime, loadProgress, resetProgress } from '../store/progress'
 import { tallyMastery } from '../lib/scheduler'
+import { summarizeFlashcardAnswers, tallyFlashcardReadiness, type FlashcardAccuracyGroup } from '../lib/flashcardProgress'
 import { download, slugify, toCsv, toExport } from '../lib/exportSet'
 import { pluralize } from '../lib/format'
 import { speak } from '../lib/tts'
 
 type Filter = 'all' | 'starred'
+type AccuracyFilter = 'all' | FlashcardAccuracyGroup
 
 export default function SetDetail() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const [filter, setFilter] = useState<Filter>('all')
+  const [accuracyFilter, setAccuracyFilter] = useState<AccuracyFilter>('all')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
 
   const { value: set, loading, refresh } = useAsync(() => getSet(id), [id])
   const { value: progress, refresh: refreshProgress } = useAsync(() => loadProgress(id), [id])
+  const { value: flashcardTime = 0, refresh: refreshFlashcardTime } = useAsync(() => loadFlashcardTime(id), [id])
   const { value: folders = [] } = useAsync(listFolders, [])
 
   const mastery = useMemo(
     () => tallyMastery(set?.terms ?? [], progress ?? new Map()),
     [set, progress],
   )
+  const readiness = useMemo(() => tallyFlashcardReadiness(set?.terms ?? [], progress), [set, progress])
 
-  const visibleTerms = useMemo(() => {
-    if (!set) return []
-    return filter === 'starred' ? set.terms.filter((t) => t.starred) : set.terms
-  }, [set, filter])
+  const visibleTerms = useMemo(() => (set?.terms ?? []).filter((term) =>
+    (filter === 'all' || term.starred) &&
+    (accuracyFilter === 'all' || summarizeFlashcardAnswers(progress?.get(term.id)?.flashcards).group === accuracyFilter),
+  ), [set, filter, accuracyFilter, progress])
 
   if (loading) return <Page />
   if (!set) return <NotFound />
@@ -107,7 +113,9 @@ export default function SetDetail() {
                 label: 'Reset progress',
                 onSelect: async () => {
                   await resetProgress(set.id)
+                  setAccuracyFilter('all')
                   refreshProgress()
+                  refreshFlashcardTime()
                 },
               },
               {
@@ -136,28 +144,60 @@ export default function SetDetail() {
         <ModeTiles setId={set.id} />
       </section>
 
+      {readiness.total > 0 && (
+        <div className="mt-6">
+          <FlashcardReadiness tally={readiness} ms={flashcardTime} />
+        </div>
+      )}
+
       <section className="mt-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-bold">Terms in this set</h2>
-          {starredCount > 0 && (
-            <Segmented
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: 'all', label: 'All' },
-                { value: 'starred', label: `Starred (${starredCount})` },
-              ]}
-            />
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {starredCount > 0 && (
+              <Segmented
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: 'all', label: 'All' },
+                  { value: 'starred', label: `Starred (${starredCount})` },
+                ]}
+              />
+            )}
+            {readiness.graded > 0 && (
+              <select
+                aria-label="Filter terms by flashcard accuracy"
+                className="min-h-11 max-w-full rounded-lg border border-[var(--oq-line)] bg-[var(--oq-surface)] px-3 text-base font-semibold pointer-fine:text-sm"
+                value={accuracyFilter}
+                onChange={(event) => setAccuracyFilter(event.target.value as AccuracyFilter)}
+              >
+                <option value="all">All accuracy levels</option>
+                <option value="always-right">100% right</option>
+                <option value="mixed">Mixed results</option>
+                <option value="always-missed">Always missed</option>
+                <option value="ungraded">Unrated</option>
+              </select>
+            )}
+          </div>
         </div>
 
+        {visibleTerms.length === 0 && set.terms.length > 0 && (
+          <p className="mt-4 text-sm text-[var(--oq-text-soft)]">No cards match this filter.</p>
+        )}
         <ul className="mt-4 space-y-3">
           {visibleTerms.map((term) => (
             <li
               key={term.id}
               className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-2xl border border-[var(--oq-line)] bg-[var(--oq-surface)] px-4 py-3 sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)_auto] sm:gap-x-4 sm:px-5"
             >
-              <span dir="auto" className="whitespace-pre-wrap font-semibold [overflow-wrap:anywhere]">{term.term}</span>
+              <div className="min-w-0">
+                <span dir="auto" className="block whitespace-pre-wrap font-semibold [overflow-wrap:anywhere]">{term.term}</span>
+                {readiness.graded > 0 && (
+                  <div className="mt-1.5">
+                    <FlashcardAccuracy answers={progress?.get(term.id)?.flashcards} />
+                  </div>
+                )}
+              </div>
               <span dir="auto" className="col-span-2 row-start-2 whitespace-pre-wrap text-sm text-[var(--oq-text-soft)] [overflow-wrap:anywhere] sm:col-span-1 sm:row-start-auto sm:border-l sm:border-[var(--oq-line)] sm:pl-5">
                 {term.definition}
               </span>

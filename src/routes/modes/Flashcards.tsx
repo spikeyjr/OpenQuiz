@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ModeChrome, ModeLoading, NotEnoughTerms } from '../../components/study/ModeChrome'
 import { FlipCard } from '../../components/study/FlipCard'
+import { FlashcardAccuracy, FlashcardReadiness } from '../../components/study/FlashcardReadiness'
 import { Button, IconButton } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { ProgressBar } from '../../components/ui/Progress'
@@ -12,6 +13,7 @@ import {
   IconArrowRight,
   IconCards,
   IconCheck,
+  IconClock,
   IconClose,
   IconPause,
   IconPlay,
@@ -23,18 +25,20 @@ import {
 import NotFound from '../NotFound'
 import { useDeck, useStudySet } from '../../hooks/useStudySet'
 import { useKeyboard } from '../../hooks/useKeyboard'
-import { setKnown } from '../../store/progress'
+import { useFlashcardTimer } from '../../hooks/useFlashcardTimer'
+import { recordFlashcardAnswer } from '../../store/progress'
 import { toggleStar } from '../../store/sets'
 import { useSettings } from '../../store/useSettings'
 import { speak } from '../../lib/tts'
-import { pluralize } from '../../lib/format'
+import { formatStudyTime, pluralize } from '../../lib/format'
+import { tallyFlashcardReadiness } from '../../lib/flashcardProgress'
 
 type Sorted = Record<string, 'known' | 'learning'>
 
 export default function Flashcards() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const { set, loading, reloadSet } = useStudySet(id)
+  const { set, loading, progress, reloadProgress, reloadSet } = useStudySet(id)
   const { settings, update } = useSettings()
 
   const [index, setIndex] = useState(0)
@@ -47,6 +51,9 @@ export default function Flashcards() {
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [sortMode, setSortMode] = useState(false)
   const [sorted, setSorted] = useState<Sorted>({})
+  const [savingGrade, setSavingGrade] = useState(false)
+  const [gradeError, setGradeError] = useState(false)
+  const grading = useRef(false)
   /** When set, the deck is narrowed to just these ids (review-what-you-missed). */
   const [restrictIds, setRestrictIds] = useState<string[] | null>(null)
 
@@ -58,6 +65,8 @@ export default function Flashcards() {
   const deck = useDeck(pool, { shuffled, starredOnly, seed })
   const current = deck[index]
   const finished = index >= deck.length && deck.length > 0
+  const elapsedMs = useFlashcardTimer(id, !loading && !!current && !optionsOpen)
+  const readiness = useMemo(() => tallyFlashcardReadiness(set?.terms ?? [], progress), [set, progress])
 
   const term = { label: 'Term', text: current?.term ?? '', lang: set?.termLang ?? 'en-US' }
   const definition = { label: 'Definition', text: current?.definition ?? '', lang: set?.defLang ?? 'en-US' }
@@ -98,13 +107,38 @@ export default function Flashcards() {
 
   const sortCurrent = useCallback(
     async (verdict: 'known' | 'learning') => {
-      if (!current) return
-      setSorted((s) => ({ ...s, [current.id]: verdict }))
-      await setKnown(id, current.id, verdict === 'known')
-      go(1)
+      if (!current || grading.current) return
+      grading.current = true
+      setSavingGrade(true)
+      setGradeError(false)
+      try {
+        await recordFlashcardAnswer(id, current.id, verdict === 'known')
+        setSorted((s) => ({ ...s, [current.id]: verdict }))
+        go(1)
+        void reloadProgress().catch(() => {})
+      } catch {
+        setGradeError(true)
+      } finally {
+        grading.current = false
+        setSavingGrade(false)
+      }
     },
-    [current, go, id],
+    [current, go, id, reloadProgress],
   )
+
+  const resetRound = useCallback(() => {
+    setSorted({})
+    setIndex(0)
+    setFlipped(false)
+    setGradeError(false)
+  }, [])
+
+  function toggleTracking() {
+    setSortMode((enabled) => !enabled)
+    setSorted({})
+    setAutoplay(false)
+    setGradeError(false)
+  }
 
   const restart = useCallback(
     (onlyMissed = false) => {
@@ -118,30 +152,28 @@ export default function Flashcards() {
       } else {
         setRestrictIds(null)
       }
-      setSorted({})
-      setIndex(0)
-      setFlipped(false)
+      resetRound()
     },
-    [sorted],
+    [resetRound, sorted],
   )
 
   // Autoplay: reveal, then advance.
   useEffect(() => {
-    if (!autoplay || finished || !current) return
+    if (!autoplay || sortMode || optionsOpen || finished || !current) return
     const timer = setTimeout(() => {
       if (flipped) go(1)
       else setFlipped(true)
     }, flipped ? 2600 : 2200)
     return () => clearTimeout(timer)
-  }, [autoplay, flipped, current, finished, go])
+  }, [autoplay, sortMode, optionsOpen, flipped, current, finished, go])
 
   useKeyboard({
-    ArrowLeft: () => go(-1),
-    ArrowRight: () => go(1),
+    ArrowLeft: () => !grading.current && go(-1),
+    ArrowRight: () => !grading.current && go(1),
     '! ': flipFromKeyboard,
     '!Enter': flipFromKeyboard,
-    a: () => sortMode && void sortCurrent('learning'),
-    d: () => sortMode && void sortCurrent('known'),
+    a: (event) => sortMode && !event.repeat && void sortCurrent('learning'),
+    d: (event) => sortMode && !event.repeat && void sortCurrent('known'),
     s: readCurrentSide,
   }, !optionsOpen && !loading && deck.length > 0)
 
@@ -159,7 +191,9 @@ export default function Flashcards() {
       subtitle={set.title}
       icon={<IconCards />}
       className="flashcards-study"
-      onSettings={() => setOptionsOpen(true)}
+      onSettings={() => {
+        if (!grading.current) setOptionsOpen(true)
+      }}
       actions={
         <>
           <IconButton
@@ -167,11 +201,11 @@ export default function Flashcards() {
             active={shuffled}
             data-active={shuffled}
             className="flashcards-tool"
+            disabled={savingGrade}
             onClick={() => {
               setShuffled((s) => !s)
               setSeed(Date.now() % 100000)
-              setIndex(0)
-              setFlipped(false)
+              resetRound()
             }}
           >
             <IconShuffle />
@@ -181,6 +215,7 @@ export default function Flashcards() {
             active={autoplay}
             data-active={autoplay}
             className="flashcards-tool"
+            disabled={sortMode}
             onClick={() => setAutoplay((p) => !p)}
           >
             {autoplay ? <IconPause /> : <IconPlay />}
@@ -201,13 +236,29 @@ export default function Flashcards() {
               color="var(--oq-study-accent)"
             />
           </div>
-          {sortMode && !finished && (
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold" aria-live="polite">
-              <span className="flashcards-status flashcards-learning">{tally.learning} still learning</span>
-              <span className="flashcards-status flashcards-known">{tally.known} know</span>
-            </div>
+          {current && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--oq-text-soft)] tabular-nums">
+              <IconClock width={16} height={16} />
+              <span className="sr-only">Time this session </span>
+              {formatStudyTime(elapsedMs)}
+            </span>
           )}
         </div>
+        {current && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <FlashcardAccuracy answers={progress.get(current.id)?.flashcards} />
+            {sortMode ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold" aria-live="polite">
+                <span className="flashcards-status flashcards-learning">{tally.learning} still learning</span>
+                <span className="flashcards-status flashcards-known">{tally.known} know</span>
+              </div>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={toggleTracking}>
+                Track answers
+              </Button>
+            )}
+          </div>
+        )}
 
         <div className="relative">
           <AnimatePresence mode="wait" initial={false}>
@@ -216,9 +267,9 @@ export default function Flashcards() {
                 key="done"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                className="flashcards-complete grid w-full place-items-center border border-[var(--oq-line)] bg-[var(--oq-surface)] px-4 py-10 text-center sm:px-8 sm:py-12"
+                className="flashcards-complete grid w-full place-items-center border border-[var(--oq-line)] bg-[var(--oq-surface)] px-4 py-8 text-center sm:px-8 sm:py-12"
               >
-                <div>
+                <div className="w-full max-w-lg">
                   <div className="flashcards-known flashcards-status mx-auto grid size-14 place-items-center">
                     <IconCheck width={26} height={26} />
                   </div>
@@ -228,7 +279,10 @@ export default function Flashcards() {
                       ? `${tally.known} known · ${tally.learning} still learning`
                       : `${pluralize(deck.length, 'card')} reviewed`}
                   </p>
-                  <div className="mt-7 flex flex-wrap justify-center gap-3">
+                  <div className="mt-5 text-left">
+                    <FlashcardReadiness tally={readiness} ms={elapsedMs} timeLabel="Session" />
+                  </div>
+                  <div className="mt-5 flex flex-wrap justify-center gap-3">
                     <Button onClick={() => restart()}>Study again</Button>
                     {tally.learning > 0 && (
                       <Button variant="secondary" onClick={() => restart(true)}>
@@ -283,6 +337,7 @@ export default function Flashcards() {
                   variant="ghost"
                   className="flashcards-verdict flashcards-learning"
                   icon={<IconClose width={17} height={17} />}
+                  disabled={savingGrade}
                   onClick={() => void sortCurrent('learning')}
                 >
                   Still learning
@@ -291,6 +346,7 @@ export default function Flashcards() {
                   variant="ghost"
                   className="flashcards-verdict flashcards-known"
                   icon={<IconCheck width={17} height={17} />}
+                  disabled={savingGrade}
                   onClick={() => void sortCurrent('known')}
                 >
                   Know it
@@ -317,30 +373,38 @@ export default function Flashcards() {
               </div>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setSortMode((s) => !s)
-                  setSorted({})
-                }}
-                className="flashcards-utility"
-              >
-                {sortMode ? 'Just flip through' : 'Sort by Know / Still learning'}
-              </Button>
-              {index > 0 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="flashcards-utility"
-                  icon={<IconUndo width={15} height={15} />}
-                  onClick={() => restart()}
-                >
-                  Start over
-                </Button>
-              )}
-            </div>
+            {gradeError && (
+              <p role="alert" className="mt-3 text-center text-sm text-[var(--oq-text-soft)]">
+                This answer could not be saved. Try grading the card again.
+              </p>
+            )}
+            {(sortMode || index > 0) && (
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2">
+                {sortMode && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={savingGrade}
+                    onClick={toggleTracking}
+                    className="flashcards-utility"
+                  >
+                    Just flip through
+                  </Button>
+                )}
+                {index > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="flashcards-utility"
+                    icon={<IconUndo width={15} height={15} />}
+                    disabled={savingGrade}
+                    onClick={() => restart()}
+                  >
+                    Start over
+                  </Button>
+                )}
+              </div>
+            )}
             <p className="flashcards-keyboard-hint mt-1 text-center text-xs text-[var(--oq-text-soft)]">
               Click or press Space to flip
             </p>
@@ -368,8 +432,7 @@ export default function Flashcards() {
             onChange={(v) => {
               setShuffled(v)
               setSeed(Date.now() % 100000)
-              setIndex(0)
-              setFlipped(false)
+              resetRound()
             }}
           />
           <Toggle
@@ -378,16 +441,17 @@ export default function Flashcards() {
             checked={starredOnly}
             onChange={(v) => {
               setStarredOnly(v)
-              setIndex(0)
-              setFlipped(false)
+              resetRound()
             }}
           />
-          <Toggle
-            label="Autoplay"
-            hint="Flip and advance automatically"
-            checked={autoplay}
-            onChange={setAutoplay}
-          />
+          {!sortMode && (
+            <Toggle
+              label="Autoplay"
+              hint="Flip and advance automatically"
+              checked={autoplay}
+              onChange={setAutoplay}
+            />
+          )}
         </div>
       </Modal>
     </ModeChrome>

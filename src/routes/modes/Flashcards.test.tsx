@@ -89,11 +89,14 @@ describe('Flashcards', () => {
     render()
     await screen.findByText('mitochondria')
 
-    await user.click(screen.getByRole('button', { name: /sort by know/i }))
+    await user.click(screen.getByRole('button', { name: 'Track answers' }))
     await user.click(await screen.findByRole('button', { name: /know it/i }))
 
     await waitFor(async () => {
       expect((await loadProgress('set-1')).get('t1')?.known).toBe(true)
+      expect((await loadProgress('set-1')).get('t1')?.flashcards).toEqual({
+        correct: 1, incorrect: 0, streak: 1,
+      })
     })
     expect(await screen.findByText('1 know')).toBeInTheDocument()
   })
@@ -108,7 +111,7 @@ describe('Flashcards', () => {
     render()
     await screen.findByText('alpha')
 
-    await user.click(screen.getByRole('button', { name: /sort by know/i }))
+    await user.click(screen.getByRole('button', { name: 'Track answers' }))
     await user.click(await screen.findByRole('button', { name: /still learning/i }))
     await user.click(await screen.findByRole('button', { name: /know it/i }))
 
@@ -117,6 +120,7 @@ describe('Flashcards', () => {
 
     expect(await screen.findByText('alpha')).toBeInTheDocument()
     expect(screen.getByText('1 / 1')).toBeInTheDocument()
+    expect(screen.getByText('0% right · 0/1')).toBeInTheDocument()
   })
 
   it('sends an unknown set to the not-found page', async () => {

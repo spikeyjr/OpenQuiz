@@ -31,6 +31,12 @@ export interface Folder {
 
 export type TermStatus = 'new' | 'learning' | 'mastered'
 
+export interface FlashcardAnswers {
+  correct: number
+  incorrect: number
+  streak: number
+}
+
 /** Per-term learning state, shared by Learn / Write / Spell. */
 export interface Progress {
   setId: SetId
@@ -44,6 +50,7 @@ export interface Progress {
   lastSeen: number
   /** Flashcards-only bucket: user self-reported knowledge. */
   known?: boolean
+  flashcards?: FlashcardAnswers
 }
 
 export type StudyMode =
@@ -61,6 +68,7 @@ export interface ModeStats {
   mode: StudyMode
   bestMs?: number
   bestScore?: number
+  totalMs?: number
   plays: number
   lastPlayed: number
 }

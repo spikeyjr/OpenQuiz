@@ -7,15 +7,21 @@ export async function loadProgress(setId: SetId): Promise<Map<TermId, Progress>>
   return new Map(rows.map((row) => [row.termId, row]))
 }
 
-export async function recordAnswer(
+function updateProgress(
   setId: SetId,
   termId: TermId,
-  correct: boolean,
+  update: (existing: Progress) => Progress,
 ): Promise<Progress> {
-  const existing = (await db.progress.get([setId, termId])) ?? emptyProgress(setId, termId)
-  const next = applyAnswer(existing, correct)
-  await db.progress.put(next)
-  return next
+  return db.transaction('rw', db.progress, async () => {
+    const existing = (await db.progress.get([setId, termId])) ?? emptyProgress(setId, termId)
+    const next = update(existing)
+    await db.progress.put(next)
+    return next
+  })
+}
+
+export function recordAnswer(setId: SetId, termId: TermId, correct: boolean): Promise<Progress> {
+  return updateProgress(setId, termId, (existing) => applyAnswer(existing, correct))
 }
 
 /**
@@ -23,25 +29,61 @@ export async function recordAnswer(
  * "I was right" erases the miss instead of stacking a promotion on top of
  * the demotion it just caused.
  */
-export async function overrideAnswer(
+export function overrideAnswer(
   setId: SetId,
   termId: TermId,
   before: Progress | undefined,
 ): Promise<Progress> {
-  const next = applyAnswer(before ?? emptyProgress(setId, termId), true)
-  await db.progress.put(next)
-  return next
+  const { box, status, seen, correct, incorrect, lastSeen } = applyAnswer(
+    before ?? emptyProgress(setId, termId),
+    true,
+  )
+  return updateProgress(setId, termId, (existing) => ({
+    ...existing, box, status, seen, correct, incorrect,
+    lastSeen: Math.max(lastSeen, existing.lastSeen),
+  }))
 }
 
-export async function setKnown(setId: SetId, termId: TermId, known: boolean): Promise<Progress> {
-  const existing = (await db.progress.get([setId, termId])) ?? emptyProgress(setId, termId)
-  const next: Progress = { ...existing, known, lastSeen: Date.now() }
-  await db.progress.put(next)
-  return next
+export function recordFlashcardAnswer(setId: SetId, termId: TermId, correct: boolean): Promise<Progress> {
+  return updateProgress(setId, termId, (existing) => {
+    const answers = existing.flashcards
+    return {
+      ...existing,
+      known: correct,
+      lastSeen: Date.now(),
+      flashcards: {
+        correct: (answers?.correct ?? 0) + Number(correct),
+        incorrect: (answers?.incorrect ?? 0) + Number(!correct),
+        streak: correct ? (answers?.streak ?? 0) + 1 : 0,
+      },
+    }
+  })
 }
 
 export async function resetProgress(setId: SetId): Promise<void> {
-  await db.progress.where('setId').equals(setId).delete()
+  await db.transaction('rw', db.progress, db.modeStats, async () => {
+    await db.progress.where('setId').equals(setId).delete()
+    await db.modeStats.delete(`${setId}:flashcards`)
+  })
+}
+
+export async function loadFlashcardTime(setId: SetId): Promise<number> {
+  return (await db.modeStats.get(`${setId}:flashcards`))?.totalMs ?? 0
+}
+
+export async function addFlashcardTime(setId: SetId, ms: number): Promise<void> {
+  const id = `${setId}:flashcards`
+  await db.transaction('rw', db.modeStats, async () => {
+    const existing = await db.modeStats.get(id)
+    await db.modeStats.put({
+      id,
+      setId,
+      mode: 'flashcards',
+      plays: existing?.plays ?? 0,
+      lastPlayed: Date.now(),
+      totalMs: (existing?.totalMs ?? 0) + ms,
+    })
+  })
 }
 
 export async function loadModeStats(setId: SetId): Promise<Map<StudyMode, ModeStats>> {
@@ -57,6 +99,7 @@ export async function recordModeStats(
   const id = `${setId}:${mode}`
   const existing = await db.modeStats.get(id)
   const next: ModeStats = {
+    ...existing,
     id,
     setId,
     mode,
