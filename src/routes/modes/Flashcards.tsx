@@ -68,8 +68,13 @@ export default function Flashcards() {
   const elapsedMs = useFlashcardTimer(id, !loading && !!current && !optionsOpen)
   const readiness = useMemo(() => tallyFlashcardReadiness(set?.terms ?? [], progress), [set, progress])
 
-  const term = { label: 'Term', text: current?.term ?? '', lang: set?.termLang ?? 'en-US' }
-  const definition = { label: 'Definition', text: current?.definition ?? '', lang: set?.defLang ?? 'en-US' }
+  const term = { label: 'Term', text: current?.term ?? '', lang: set?.termLang ?? 'en-US', image: current?.image }
+  const definition = {
+    label: 'Definition',
+    text: current?.definition ?? '',
+    lang: set?.defLang ?? 'en-US',
+    image: current?.definitionImage,
+  }
   const [front, back] = settings.promptSide === 'term' ? [term, definition] : [definition, term]
 
   function readCurrentSide() {
@@ -306,7 +311,12 @@ export default function Flashcards() {
                   back={back}
                   actions={
                     <>
-                      <IconButton label="Read aloud" className="flashcards-card-tool" onClick={readCurrentSide}>
+                      <IconButton
+                        label="Read aloud"
+                        className="flashcards-card-tool"
+                        disabled={!(flipped ? back : front).text.trim()}
+                        onClick={readCurrentSide}
+                      >
                         <IconSound width={18} height={18} />
                       </IconButton>
                       <IconButton

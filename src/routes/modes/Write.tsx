@@ -24,7 +24,7 @@ const ROUND_SIZE = 7
 export default function Write() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const { set, progress, loading, reloadProgress, reloadSet } = useStudySet(id)
+  const { set, progress, loading, reloadProgress, reloadSet } = useStudySet(id, { textOnly: true })
   const { settings, update } = useSettings()
 
   const [round, setRound] = useState(1)

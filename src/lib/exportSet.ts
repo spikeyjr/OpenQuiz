@@ -7,7 +7,7 @@ export interface SetExport {
   description: string
   termLang: string
   defLang: string
-  terms: Array<Pick<Term, 'term' | 'definition' | 'starred'>>
+  terms: Array<Pick<Term, 'term' | 'definition' | 'starred' | 'image' | 'definitionImage'>>
 }
 
 export function toExport(set: StudySet): SetExport {
@@ -22,6 +22,8 @@ export function toExport(set: StudySet): SetExport {
       term: t.term,
       definition: t.definition,
       starred: t.starred,
+      image: t.image,
+      definitionImage: t.definitionImage,
     })),
   }
 }

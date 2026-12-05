@@ -3,6 +3,7 @@ import { db } from '../lib/db'
 import { newId } from '../lib/id'
 import { requestPersistentStorage } from '../lib/storage'
 import { scheduleBackup } from '../lib/folderBackup'
+import { hasCardContent } from '../lib/cardImages'
 import type { Folder, SetId, StudySet, Term, TermId } from '../lib/types'
 
 // ********************************** blankTerm() **********************************
@@ -146,9 +147,7 @@ export async function saveSet(set: StudySet): Promise<StudySet> {
   const clean: StudySet = {
     ...set,
     title: set.title.trim() || 'Untitled set',
-    terms: set.terms.filter(
-      t => t.term.trim() || t.definition.trim()
-    ),
+    terms: set.terms.filter(hasCardContent),
     updatedAt: Date.now(),
   }
 

@@ -36,7 +36,7 @@ function buildTiles(terms: readonly Term[]): Tile[] {
 
 export default function Match() {
   const { id = '' } = useParams()
-  const { set, loading } = useStudySet(id)
+  const { set, loading } = useStudySet(id, { textOnly: true })
   const { value: stats } = useAsync(() => loadModeStats(id), [id])
 
   const [phase, setPhase] = useState<Phase>('ready')

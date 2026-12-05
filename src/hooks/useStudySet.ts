@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getSet } from '../store/sets'
 import { loadProgress } from '../store/progress'
+import { hasImageOnlySide } from '../lib/cardImages'
 import type { Progress, StudySet, Term, TermId } from '../lib/types'
 
 export interface StudySetState {
@@ -12,7 +13,7 @@ export interface StudySetState {
 }
 
 /** Loads a set plus its per-term progress, the pair every mode starts from. */
-export function useStudySet(id: string): StudySetState {
+export function useStudySet(id: string, { textOnly = false } = {}): StudySetState {
   const [set, setSet] = useState<StudySet | undefined>()
   const [progress, setProgress] = useState<Map<TermId, Progress>>(new Map())
   const [loading, setLoading] = useState(true)
@@ -41,7 +42,11 @@ export function useStudySet(id: string): StudySetState {
     }
   }, [id])
 
-  return { set, progress, loading, reloadProgress, reloadSet }
+  const playableSet = useMemo(
+    () => set && textOnly ? { ...set, terms: set.terms.filter((term) => !hasImageOnlySide(term)) } : set,
+    [set, textOnly],
+  )
+  return { set: playableSet, progress, loading, reloadProgress, reloadSet }
 }
 
 export interface DeckOptions {

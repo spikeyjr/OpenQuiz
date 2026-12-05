@@ -2,6 +2,7 @@ import { db } from './db'
 import { newId } from './id'
 import type { Folder, ModeStats, Progress, StudySet, Term } from './types'
 import type { SetExport } from './exportSet'
+import { cardImageSource } from './cardImages'
 
 export interface LibraryBackup {
   format: 'openquiz-library'
@@ -48,7 +49,8 @@ function normalizeTerms(raw: unknown): Term[] {
     term: term.term,
     definition: term.definition,
     starred: Boolean(term.starred),
-    image: typeof term.image === 'string' ? term.image : undefined,
+    image: cardImageSource(term.image),
+    definitionImage: cardImageSource(term.definitionImage),
   }))
 }
 

@@ -90,6 +90,20 @@ describe('importBackup', () => {
     expect(stored[0].terms[0].starred).toBe(true)
   })
 
+  it('keeps pictures on both sides through a JSON export and import', async () => {
+    const original = set('s1', 'Visual Biology')
+    const pictures = {
+      image: 'data:image/png;base64,AA==',
+      definitionImage: 'data:image/webp;base64,AQ==',
+    }
+    Object.assign(original.terms[0], pictures, { term: '', definition: '' })
+
+    await importBackup(JSON.stringify(toExport(original)))
+
+    const [stored] = await db.sets.toArray()
+    expect(stored.terms[0]).toMatchObject({ ...pictures, term: '', definition: '' })
+  })
+
   it('does not overwrite an existing set when importing a single set twice', async () => {
     const json = JSON.stringify(toExport(set('s1', 'Biology')))
     await importBackup(json)

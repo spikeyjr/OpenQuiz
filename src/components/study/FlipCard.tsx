@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import clsx from 'clsx'
+import { cardImageSource } from '../../lib/cardImages'
 import { IconRepeat } from '../ui/Icon'
 import './flashcards.css'
 
@@ -8,6 +9,7 @@ interface CardSide {
   label: string
   text: string
   lang: string
+  image?: string
 }
 
 interface FlipCardProps {
@@ -73,6 +75,7 @@ function CardFace({
   label,
   text,
   lang,
+  image,
   textId,
   flipLabel,
   hidden,
@@ -85,6 +88,7 @@ function CardFace({
   reducedMotion: boolean | null
   back?: boolean
 }) {
+  const src = cardImageSource(image)
   const textSize =
     text.length > 220
       ? 'text-lg sm:text-2xl'
@@ -103,15 +107,24 @@ function CardFace({
       )}
     >
       <span className="flashcard-side">{label}</span>
-      <span className="flashcard-content">
-        <span
-          id={textId}
-          lang={lang}
-          dir="auto"
-          className={clsx('my-auto block w-full whitespace-pre-wrap [overflow-wrap:anywhere]', textSize)}
-        >
-          {text}
-        </span>
+      <span id={textId} className="flashcard-content">
+        {src && (
+          <img
+            src={src}
+            alt={`${label} picture`}
+            draggable={false}
+            className={clsx('flashcard-image', text.trim() && 'flashcard-image-with-text')}
+          />
+        )}
+        {text.trim() && (
+          <span
+            lang={lang}
+            dir="auto"
+            className={clsx('my-auto block w-full whitespace-pre-wrap [overflow-wrap:anywhere]', textSize)}
+          >
+            {text}
+          </span>
+        )}
       </span>
       <span className="flashcard-flip-label">
         <IconRepeat width={16} height={16} />

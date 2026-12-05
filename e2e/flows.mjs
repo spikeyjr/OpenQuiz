@@ -4,13 +4,20 @@
  * keyboard shortcuts and awkward content.
  */
 import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
 const BASE = process.env.BASE_URL ?? 'http://localhost:4173'
 const EXECUTABLE = process.env.CHROMIUM_PATH || undefined
 const b = await chromium.launch(EXECUTABLE ? { executablePath: EXECUTABLE } : {})
 const p = await b.newPage({ viewport: { width: 1280, height: 900 } })
 const issues = []
 p.on('pageerror', (e) => issues.push(`PAGEERROR: ${e.message}`))
-p.on('console', (m) => m.type() === 'error' && issues.push(`CONSOLE: ${m.text().slice(0, 200)}`))
+p.on('console', (message) => {
+  if (message.type() !== 'error') return
+  const { url } = message.location()
+  // The static preview has no Vercel deck API. Saves fall back to IndexedDB.
+  if (url === new URL('/api/decks', BASE).href && message.text().includes('status of 404')) return
+  issues.push(`CONSOLE: ${message.text().slice(0, 200)} ${url}`)
+})
 
 const check = async (name, fn) => {
   try { await fn(); console.log(`ok    ${name}`) }
@@ -214,6 +221,75 @@ await check('keyboard: space flips, arrows navigate', async () => {
   await p.getByRole('button', { name: /show term/i }).waitFor({ timeout: 5000 })
   await p.keyboard.press('ArrowRight')
   await p.getByText('2 / 6').waitFor({ timeout: 5000 })
+})
+
+await check('pictures can be added, studied, replaced, and removed', async () => {
+  await p.setViewportSize({ width: 390, height: 844 })
+  await p.goto(`${BASE}/create`, { waitUntil: 'networkidle' })
+  await p.getByLabel('Set title').fill('Picture Flashcards')
+  const pictureFile = async (width, height, color) => {
+    const data = await p.evaluate(({ width, height, color }) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const context = canvas.getContext('2d')
+      context.fillStyle = color
+      context.fillRect(0, 0, width, height)
+      return canvas.toDataURL('image/png').split(',')[1]
+    }, { width, height, color })
+    return { name: 'diagram.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') }
+  }
+  const termFile = await pictureFile(600, 1800, 'blue')
+  const definitionFile = await pictureFile(900, 450, 'green')
+  const chooseTermPicture = async (action, file) => {
+    const [chooser] = await Promise.all([
+      p.waitForEvent('filechooser'),
+      p.getByRole('button', { name: `${action} picture for Term 1` }).click(),
+    ])
+    await chooser.setFiles(file)
+  }
+  await chooseTermPicture('Add', termFile)
+  await p.getByLabel('Picture file for Definition 1').setInputFiles(definitionFile)
+  await p.getByLabel('Definition 1', { exact: true }).fill('Diagram')
+  await p.getByLabel('Term 2', { exact: true }).fill('Moon')
+  await p.getByLabel('Definition 2', { exact: true }).fill('Satellite')
+  const termPreview = p.getByRole('img', { name: 'Term 1 picture preview' })
+  const definitionPreview = p.getByRole('img', { name: 'Definition 1 picture preview' })
+  await Promise.all([termPreview.waitFor(), definitionPreview.waitFor()])
+  const firstImage = await termPreview.getAttribute('src')
+  await p.getByRole('button', { name: 'Create set' }).click()
+  await p.getByRole('heading', { name: 'Picture Flashcards' }).waitFor()
+  const pictureSetUrl = p.url()
+
+  await p.goto(`${pictureSetUrl}/flashcards`)
+  const termImage = p.getByRole('img', { name: 'Term picture' })
+  await termImage.waitFor()
+  assert.equal(await termImage.getAttribute('src'), firstImage)
+  const dimensions = await termImage.evaluate(async (element) => {
+    await element.decode()
+    return { height: element.naturalHeight, display: element.offsetHeight, container: element.parentElement.clientHeight }
+  })
+  assert.equal(dimensions.height, 1440)
+  assert.ok(dimensions.display > 0 && dimensions.display <= dimensions.container)
+  await p.getByRole('button', { name: 'Show definition' }).click()
+  await p.getByRole('img', { name: 'Definition picture' }).waitFor()
+  assert.equal(await termImage.count(), 0)
+
+  await p.goto(`${pictureSetUrl}/test`)
+  await p.getByText('This mode needs at least 2 terms').waitFor()
+
+  await p.goto(`${pictureSetUrl}/edit`)
+  await chooseTermPicture('Replace', definitionFile)
+  await p.waitForFunction((previous) =>
+    document.querySelector('img[alt="Term 1 picture preview"]')?.getAttribute('src') !== previous,
+  firstImage)
+  await p.getByRole('button', { name: 'Remove picture for Definition 1' }).click()
+  await p.getByRole('button', { name: 'Save changes' }).click()
+  await p.waitForURL(pictureSetUrl)
+  await p.reload()
+  await termImage.waitFor()
+  assert.notEqual(await termImage.getAttribute('src'), firstImage)
+  assert.equal(await p.getByRole('img', { name: 'Definition picture' }).count(), 0)
 })
 
 await b.close()

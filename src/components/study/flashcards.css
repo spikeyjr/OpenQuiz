@@ -80,6 +80,21 @@
   line-height: 1.23;
 }
 
+.flashcard-image {
+  flex: none;
+  align-self: center;
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  margin-block: auto;
+  border-radius: 0.65rem;
+  object-fit: contain;
+}
+
+.flashcard-image-with-text {
+  max-block-size: 58%;
+  margin-block: 0.25rem 0.65rem;
+}
+
 .flashcard-flip-label {
   display: flex;
   align-items: center;

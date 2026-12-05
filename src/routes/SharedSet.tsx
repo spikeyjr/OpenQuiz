@@ -4,6 +4,7 @@ import { motion } from 'motion/react'
 import { Page } from '../components/layout/AppShell'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { SetDescription } from '../components/SetDescription'
+import { CardImageThumbnail } from '../components/CardImageThumbnail'
 import { decodeSet, payloadToSet, type SharePayload } from '../lib/shareLink'
 import { saveSet } from '../store/sets'
 import { pluralize } from '../lib/format'
@@ -87,8 +88,14 @@ export default function SharedSet() {
               key={term.id}
               className="grid gap-2 rounded-xl border border-[var(--oq-line)] bg-[var(--oq-surface)] px-5 py-3 sm:grid-cols-2"
             >
-              <span className="text-sm font-semibold">{term.term}</span>
-              <span className="text-sm text-[var(--oq-text-soft)]">{term.definition}</span>
+              <div className="min-w-0 text-sm font-semibold">
+                {term.term}
+                <CardImageThumbnail image={term.image} alt="Term picture" />
+              </div>
+              <div className="min-w-0 text-sm text-[var(--oq-text-soft)]">
+                {term.definition}
+                <CardImageThumbnail image={term.definitionImage} alt="Definition picture" />
+              </div>
             </li>
           ))}
         </ul>

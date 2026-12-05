@@ -1,4 +1,5 @@
 import { newId } from './id'
+import { cardImageSource, hasCardContent } from './cardImages'
 import type { StudySet, Term } from './types'
 
 /**
@@ -19,8 +20,8 @@ export interface SharePayload {
   d: string
   tl: string
   dl: string
-  /** [term, definition] pairs — shorter than objects, and this goes in a URL. */
-  c: Array<[string, string]>
+  /** Text pairs may also carry an embedded picture for either side. */
+  c: Array<[term: string, definition: string, image?: string | null, definitionImage?: string]>
 }
 
 /**
@@ -75,7 +76,14 @@ export function toPayload(set: StudySet): SharePayload {
     d: set.description,
     tl: set.termLang,
     dl: set.defLang,
-    c: set.terms.map((term) => [term.term, term.definition]),
+    c: set.terms.map((term) => {
+      const pair: SharePayload['c'][number] = [term.term, term.definition]
+      const image = cardImageSource(term.image)
+      const definitionImage = cardImageSource(term.definitionImage)
+      if (definitionImage) pair.push(image ?? null, definitionImage)
+      else if (image) pair.push(image)
+      return pair
+    }),
   }
 }
 
@@ -107,9 +115,12 @@ function isPayload(value: unknown): value is SharePayload {
     payload.c.every(
       (pair) =>
         Array.isArray(pair) &&
-        pair.length === 2 &&
+        pair.length >= 2 &&
+        pair.length <= 4 &&
         typeof pair[0] === 'string' &&
-        typeof pair[1] === 'string',
+        typeof pair[1] === 'string' &&
+        (pair.length < 3 || pair[2] === null || Boolean(cardImageSource(pair[2]))) &&
+        (pair.length < 4 || Boolean(cardImageSource(pair[3]))),
     )
   )
 }
@@ -138,8 +149,15 @@ export async function decodeSet(fragment: string): Promise<DecodeResult> {
 export function payloadToSet(payload: SharePayload): StudySet {
   const now = Date.now()
   const terms: Term[] = payload.c
-    .filter(([term, definition]) => term.trim() || definition.trim())
-    .map(([term, definition]) => ({ id: newId(), term, definition, starred: false }))
+    .map(([term, definition, image, definitionImage]) => ({
+      id: newId(),
+      term,
+      definition,
+      starred: false,
+      image: image ?? undefined,
+      definitionImage,
+    }))
+    .filter(hasCardContent)
   return {
     id: newId(),
     title: payload.t.trim() || 'Shared set',

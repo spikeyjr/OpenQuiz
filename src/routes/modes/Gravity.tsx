@@ -34,7 +34,7 @@ interface Falling {
 
 export default function Gravity() {
   const { id = '' } = useParams()
-  const { set, loading } = useStudySet(id)
+  const { set, loading } = useStudySet(id, { textOnly: true })
   const { settings } = useSettings()
   const { value: stats } = useAsync(() => loadModeStats(id), [id])
 

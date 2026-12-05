@@ -7,8 +7,10 @@ export interface Term {
   term: string
   definition: string
   starred: boolean
-  /** Optional data-URL image stored alongside the term. */
+  /** Embedded picture on the term side. */
   image?: string
+  /** Embedded picture on the definition side. */
+  definitionImage?: string
 }
 
 export interface StudySet {

@@ -67,8 +67,8 @@ export function ShareModal({
           role="alert"
           className="mt-4 rounded-lg bg-[--color-coral-soft] px-4 py-3 text-sm font-semibold text-[#a63a28]"
         >
-          This set is too big for a link. Export it to a file instead — the menu on the set page
-          has JSON and CSV.
+          This set is too big for a link. Choose Export as JSON from the set menu to share the
+          full set, including any pictures.
         </p>
       ) : (
         <textarea

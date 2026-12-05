@@ -21,7 +21,7 @@ type Phase = 'listening' | 'correct' | 'wrong'
 
 export default function Spell() {
   const { id = '' } = useParams()
-  const { set, loading } = useStudySet(id)
+  const { set, loading } = useStudySet(id, { textOnly: true })
   const { settings, update } = useSettings()
 
   const [queue, setQueue] = useState<Term[]>([])

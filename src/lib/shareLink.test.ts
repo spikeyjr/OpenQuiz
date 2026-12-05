@@ -36,6 +36,25 @@ describe('encode and decode', () => {
     expect(result.payload.tl).toBe('es-ES')
   })
 
+  it('keeps pictures on their own sides, including cards without text', async () => {
+    const image = 'data:image/png;base64,AA=='
+    const definitionImage = 'data:image/webp;base64,AQ=='
+    const original = set({
+      terms: [
+        { id: 't1', term: '', definition: '', starred: false, image, definitionImage },
+        { id: 't2', term: 'Photo', definition: '', starred: false, definitionImage },
+      ],
+    })
+
+    const result = await decodeSet(await encodeSet(original))
+    if (!result.ok) throw new Error(result.error)
+    const shared = payloadToSet(result.payload)
+    expect(shared.terms).toHaveLength(2)
+    expect(shared.terms[0]).toMatchObject({ term: '', definition: '', image, definitionImage })
+    expect(shared.terms[1].image).toBeUndefined()
+    expect(shared.terms[1].definitionImage).toBe(definitionImage)
+  })
+
   it('survives characters that would break a naive encoder', async () => {
     const tricky = set({
       title: 'Español & "quotes" — 日本語 🎉',

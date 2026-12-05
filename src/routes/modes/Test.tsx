@@ -45,7 +45,7 @@ const TYPE_LABELS: Array<{ value: QuestionType; label: string }> = [
 export default function Test() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const { set, loading } = useStudySet(id)
+  const { set, loading } = useStudySet(id, { textOnly: true })
   const { settings } = useSettings()
 
   const [config, setConfig] = useState<TestConfig>({

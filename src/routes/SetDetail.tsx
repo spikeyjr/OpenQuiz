@@ -7,6 +7,7 @@ import { Menu } from '../components/ui/Menu'
 import { Modal } from '../components/ui/Modal'
 import { ShareModal } from '../components/ShareModal'
 import { SetDescription } from '../components/SetDescription'
+import { CardImageThumbnail } from '../components/CardImageThumbnail'
 import { FlashcardAccuracy, FlashcardReadiness } from '../components/study/FlashcardReadiness'
 import { ProgressBar } from '../components/ui/Progress'
 import { Segmented } from '../components/ui/Toggle'
@@ -27,6 +28,7 @@ import { summarizeFlashcardAnswers, tallyFlashcardReadiness, type FlashcardAccur
 import { download, slugify, toCsv, toExport } from '../lib/exportSet'
 import { pluralize } from '../lib/format'
 import { speak } from '../lib/tts'
+import { hasImageOnlySide } from '../lib/cardImages'
 
 type Filter = 'all' | 'starred'
 type AccuracyFilter = 'all' | FlashcardAccuracyGroup
@@ -142,6 +144,11 @@ export default function SetDetail() {
       <section className="mt-8">
         <h2 className="mb-3 text-lg font-bold sm:mb-4">Study modes</h2>
         <ModeTiles setId={set.id} />
+        {set.terms.some(hasImageOnlySide) && (
+          <p className="mt-3 text-sm text-[var(--oq-text-soft)]">
+            Cards with a picture in place of text are available in Flashcards.
+          </p>
+        )}
       </section>
 
       {readiness.total > 0 && (
@@ -192,25 +199,30 @@ export default function SetDetail() {
             >
               <div className="min-w-0">
                 <span dir="auto" className="block whitespace-pre-wrap font-semibold [overflow-wrap:anywhere]">{term.term}</span>
+                <CardImageThumbnail image={term.image} alt="Term picture" />
                 {readiness.graded > 0 && (
                   <div className="mt-1.5">
                     <FlashcardAccuracy answers={progress?.get(term.id)?.flashcards} />
                   </div>
                 )}
               </div>
-              <span dir="auto" className="col-span-2 row-start-2 whitespace-pre-wrap text-sm text-[var(--oq-text-soft)] [overflow-wrap:anywhere] sm:col-span-1 sm:row-start-auto sm:border-l sm:border-[var(--oq-line)] sm:pl-5">
-                {term.definition}
-              </span>
+              <div className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-auto sm:border-l sm:border-[var(--oq-line)] sm:pl-5">
+                <span dir="auto" className="block whitespace-pre-wrap text-sm text-[var(--oq-text-soft)] [overflow-wrap:anywhere]">
+                  {term.definition}
+                </span>
+                <CardImageThumbnail image={term.definitionImage} alt="Definition picture" />
+              </div>
               <span className="flex items-center gap-1 justify-self-end">
                 <IconButton
                   label={`Listen to ${term.term}`}
                   size="sm"
+                  disabled={!term.term.trim()}
                   onClick={() => speak(term.term, set.termLang)}
                 >
                   <IconSound width={16} height={16} />
                 </IconButton>
                 <IconButton
-                  label={term.starred ? `Unstar ${term.term}` : `Star ${term.term}`}
+                  label={`${term.starred ? 'Unstar' : 'Star'} ${term.term.trim() ? term.term : 'this card'}`}
                   size="sm"
                   active={term.starred}
                   onClick={async () => {
