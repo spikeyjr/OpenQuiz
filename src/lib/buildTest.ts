@@ -1,5 +1,6 @@
+import { cardSideImage } from './cardImages'
 import { sample, shuffle } from './shuffle'
-import type { Term } from './types'
+import type { Progress, PromptSide, Term, TermId } from './types'
 
 export type QuestionType = 'written' | 'choice' | 'trueFalse' | 'matching'
 
@@ -7,8 +8,9 @@ export interface TestConfig {
   questionCount: number
   types: Record<QuestionType, boolean>
   /** Which side is shown as the prompt. */
-  promptSide: 'term' | 'definition'
+  promptSide: PromptSide
   starredOnly: boolean
+  focusPractice: boolean
   instantFeedback: boolean
 }
 
@@ -17,6 +19,7 @@ export const DEFAULT_TEST_CONFIG: TestConfig = {
   types: { written: true, choice: true, trueFalse: true, matching: false },
   promptSide: 'term',
   starredOnly: false,
+  focusPractice: false,
   instantFeedback: false,
 }
 
@@ -26,7 +29,7 @@ interface Base {
   prompt: string
   expected: string
   /** Which side the prompt shows, so answers render on the other side. */
-  promptSide: 'term' | 'definition'
+  promptSide: PromptSide
 }
 
 export interface WrittenQuestion extends Base {
@@ -40,6 +43,7 @@ export interface TrueFalseQuestion extends Base {
   type: 'trueFalse'
   /** What is shown as the proposed answer. */
   shown: string
+  shownTerm: Term
   isTrue: boolean
 }
 export interface MatchingQuestion {
@@ -48,7 +52,7 @@ export interface MatchingQuestion {
   pairs: Term[]
   prompts: Term[]
   answers: Term[]
-  promptSide: 'term' | 'definition'
+  promptSide: PromptSide
 }
 
 export type TestQuestion =
@@ -58,20 +62,37 @@ export type TestQuestion =
   | MatchingQuestion
 
 export const MATCHING_GROUP_SIZE = 5
+export const TEST_MASTERY_STREAK = 5
 
 /** The side an answer is displayed on, given the side the prompt uses. */
-export function answerSide(promptSide: 'term' | 'definition'): 'term' | 'definition' {
+export function answerSide(promptSide: PromptSide): PromptSide {
   return promptSide === 'term' ? 'definition' : 'term'
 }
 
-export function sideText(term: Term, side: 'term' | 'definition'): string {
+export function sideText(term: Term, side: PromptSide): string {
   return side === 'term' ? term.term : term.definition
 }
 
-function sides(term: Term, promptSide: TestConfig['promptSide']) {
-  return promptSide === 'term'
-    ? { prompt: term.term, expected: term.definition }
-    : { prompt: term.definition, expected: term.term }
+export function getTestPools(
+  terms: readonly Term[],
+  config: TestConfig,
+  progress?: ReadonlyMap<TermId, Progress>,
+) {
+  const playable = terms.filter((term) =>
+    (term.term.trim() || cardSideImage(term, 'term')) &&
+    (term.definition.trim() || cardSideImage(term, 'definition')),
+  )
+  const starred = config.starredOnly ? playable.filter((term) => term.starred) : []
+  const pool = starred.length > 0 ? starred : playable
+  const eligible = config.focusPractice
+    ? pool.filter((term) => (progress?.get(term.id)?.test?.streak ?? 0) < TEST_MASTERY_STREAK)
+    : pool
+  return { playable, pool, eligible }
+}
+
+function sameAnswer(a: Term, b: Term, side: PromptSide): boolean {
+  return sideText(a, side).trim() === sideText(b, side).trim() &&
+    cardSideImage(a, side) === cardSideImage(b, side)
 }
 
 /**
@@ -83,106 +104,100 @@ export function buildTest(
   terms: readonly Term[],
   config: TestConfig,
   rng: () => number = Math.random,
+  progress?: ReadonlyMap<TermId, Progress>,
 ): TestQuestion[] {
+  const { playable, pool, eligible } = getTestPools(terms, config, progress)
   const enabled = (Object.keys(config.types) as QuestionType[]).filter((t) => config.types[t])
-  if (enabled.length === 0 || terms.length === 0) return []
+  if (enabled.length === 0 || eligible.length === 0) return []
 
-  let pool = [...terms]
-  if (config.starredOnly) {
-    const starred = pool.filter((t) => t.starred)
-    if (starred.length > 0) pool = starred
-  }
+  const picked = shuffle(eligible, rng).slice(0, config.questionCount)
 
   // Multiple choice and true/false need distractors to be meaningful.
   const usable = enabled.filter((type) => {
     if (type === 'choice') return pool.length >= 4
     if (type === 'trueFalse') return pool.length >= 2
-    if (type === 'matching') return pool.length >= MATCHING_GROUP_SIZE
+    if (type === 'matching') return picked.length >= 2
     return true
   })
   const kinds = usable.length > 0 ? usable : ['written' as const]
 
-  const picked = shuffle(pool, rng).slice(0, Math.min(config.questionCount, pool.length))
   const questions: TestQuestion[] = []
   let matchingBuffer: Term[] = []
 
   picked.forEach((term, index) => {
     const type = kinds[index % kinds.length]
-    const { prompt, expected } = sides(term, config.promptSide)
-    const id = `q${index}-${term.id}`
-
-    switch (type) {
-      case 'written':
-        questions.push({
-          type: 'written',
-          id,
-          term,
-          prompt,
-          expected,
-          promptSide: config.promptSide,
-        })
-        break
-
-      case 'choice': {
-        const distractors = sample(
-          pool.filter((t) => t.id !== term.id),
-          3,
-          rng,
-        )
-        questions.push({
-          type: 'choice',
-          id,
-          term,
-          prompt,
-          expected,
-          promptSide: config.promptSide,
-          choices: shuffle([term, ...distractors], rng),
-        })
-        break
+    if (type === 'matching') {
+      matchingBuffer.push(term)
+      if (matchingBuffer.length === MATCHING_GROUP_SIZE) {
+        questions.push(makeMatching(matchingBuffer, config.promptSide, rng))
+        matchingBuffer = []
       }
-
-      case 'trueFalse': {
-        const isTrue = rng() < 0.5
-        const other = sample(
-          pool.filter((t) => t.id !== term.id),
-          1,
-          rng,
-        )[0]
-        const shown = isTrue || !other ? expected : sides(other, config.promptSide).expected
-        questions.push({
-          type: 'trueFalse',
-          id,
-          term,
-          prompt,
-          expected,
-          promptSide: config.promptSide,
-          shown,
-          isTrue: shown === expected,
-        })
-        break
-      }
-
-      case 'matching':
-        matchingBuffer.push(term)
-        if (matchingBuffer.length === MATCHING_GROUP_SIZE) {
-          questions.push(makeMatching(matchingBuffer, config.promptSide, rng))
-          matchingBuffer = []
-        }
-        break
+    } else {
+      questions.push(makeSingleQuestion(term, type, config.promptSide, pool, playable, rng))
     }
   })
 
-  // A part-full matching group still becomes a question if it has enough pairs.
   if (matchingBuffer.length >= 2) {
     questions.push(makeMatching(matchingBuffer, config.promptSide, rng))
+  } else if (matchingBuffer.length === 1) {
+    const type = kinds.find((kind) => kind !== 'matching') ?? 'written'
+    questions.push(makeSingleQuestion(matchingBuffer[0], type, config.promptSide, pool, playable, rng))
   }
 
   return questions
 }
 
+function makeSingleQuestion(
+  term: Term,
+  type: Exclude<QuestionType, 'matching'>,
+  promptSide: PromptSide,
+  pool: readonly Term[],
+  playable: readonly Term[],
+  rng: () => number,
+): WrittenQuestion | ChoiceQuestion | TrueFalseQuestion {
+  const side = answerSide(promptSide)
+  const base = {
+    id: `q-${term.id}`,
+    term,
+    prompt: sideText(term, promptSide),
+    expected: sideText(term, side),
+    promptSide,
+  }
+  const imageOnlyAnswer = !base.expected.trim()
+
+  if (type === 'choice' || (type === 'written' && imageOnlyAnswer)) {
+    const choices = [term]
+    for (const candidate of shuffle(pool, rng)) {
+      if (choices.some((choice) => sameAnswer(candidate, choice, side))) continue
+      choices.push(candidate)
+      if (choices.length === 4) break
+    }
+    if (choices.length === 4 || (imageOnlyAnswer && choices.length >= 2)) {
+      return { ...base, type: 'choice', choices: shuffle(choices, rng) }
+    }
+  }
+
+  if (type === 'trueFalse' || imageOnlyAnswer) {
+    const other = sample(pool.filter((candidate) => !sameAnswer(candidate, term, side)), 1, rng)[0]
+      ?? (imageOnlyAnswer
+        ? sample(playable.filter((candidate) => !sameAnswer(candidate, term, side)), 1, rng)[0]
+        : undefined)
+    const shownTerm = other && rng() >= 0.5 ? other : term
+    return {
+      ...base,
+      type: 'trueFalse',
+      shown: sideText(shownTerm, side),
+      shownTerm,
+      isTrue: shownTerm === term,
+    }
+  }
+
+  return { ...base, type: 'written' }
+}
+
 function makeMatching(
   pairs: Term[],
-  promptSide: TestConfig['promptSide'],
+  promptSide: PromptSide,
   rng: () => number,
 ): MatchingQuestion {
   return {

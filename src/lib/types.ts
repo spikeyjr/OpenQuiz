@@ -33,11 +33,13 @@ export interface Folder {
 
 export type TermStatus = 'new' | 'learning' | 'mastered'
 
-export interface FlashcardAnswers {
+export interface AnswerHistory {
   correct: number
   incorrect: number
   streak: number
 }
+
+export type FlashcardAnswers = AnswerHistory
 
 /** Per-term learning state, shared by Learn / Write / Spell. */
 export interface Progress {
@@ -53,6 +55,7 @@ export interface Progress {
   /** Flashcards-only bucket: user self-reported knowledge. */
   known?: boolean
   flashcards?: FlashcardAnswers
+  test?: AnswerHistory
 }
 
 export type StudyMode =

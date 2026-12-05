@@ -146,7 +146,7 @@ export default function SetDetail() {
         <ModeTiles setId={set.id} />
         {set.terms.some(hasImageOnlySide) && (
           <p className="mt-3 text-sm text-[var(--oq-text-soft)]">
-            Cards with a picture in place of text are available in Flashcards.
+            Cards with a picture in place of text are available in Flashcards and Test.
           </p>
         )}
       </section>

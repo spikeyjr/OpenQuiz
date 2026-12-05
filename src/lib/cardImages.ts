@@ -1,4 +1,4 @@
-import type { Term } from './types'
+import type { PromptSide, Term } from './types'
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 export const CARD_IMAGE_ACCEPT = IMAGE_TYPES.join(',')
@@ -7,6 +7,10 @@ export function cardImageSource(value: unknown): string | undefined {
   if (typeof value === 'string' && /^data:image\/(?:jpe?g|png|webp|gif|avif);base64,[A-Za-z0-9+/]/i.test(value)) {
     return value
   }
+}
+
+export function cardSideImage(term: Term, side: PromptSide): string | undefined {
+  return cardImageSource(side === 'term' ? term.image : term.definitionImage)
 }
 
 export function hasCardContent(term: Term): boolean {

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import Test from './Test'
-import { DEFINITION_OF, clearDb, renderAtSetRoute, seedSet } from '../../test/helpers'
-import { loadModeStats } from '../../store/progress'
+import { DEFINITION_OF, SAMPLE_PAIRS, clearDb, makeTerms, renderAtSetRoute, seedSet } from '../../test/helpers'
+import { loadModeStats, loadProgress, recordAnswer } from '../../store/progress'
+
+const PICTURE = 'data:image/png;base64,AA=='
 
 beforeEach(async () => {
   await clearDb()
@@ -111,6 +113,10 @@ describe('Test', () => {
     await user.click(screen.getByRole('button', { name: /submit test/i }))
     expect(await screen.findByText('0%')).toBeInTheDocument()
     expect(screen.getAllByText('no answer').length).toBe(2)
+    expect([...await loadProgress('set-1')].map(([, row]) => row.test)).toEqual([
+      { correct: 0, incorrect: 1, streak: 0 },
+      { correct: 0, incorrect: 1, streak: 0 },
+    ])
   })
 
   it('offers a fresh test from the results screen', async () => {
@@ -125,5 +131,88 @@ describe('Test', () => {
 
     await user.click(await screen.findByRole('button', { name: /take a new test/i }))
     expect(await screen.findByText(/set up your test/i)).toBeInTheDocument()
+  })
+
+  it('narrows focused retakes after five right and brings a card back after a later miss', async () => {
+    await seedSet({ terms: makeTerms(SAMPLE_PAIRS.slice(0, 2)) })
+    await recordAnswer('set-1', 't1', true)
+    const user = userEvent.setup()
+    const first = render()
+    await screen.findByText(/set up your test/i)
+    await onlyType(user, 'Written')
+    await user.click(screen.getByRole('switch', { name: 'Focus practice' }))
+
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await user.click(screen.getByRole('button', { name: 'Start test' }))
+      const easy = screen.getByText('mitochondria').closest('fieldset')!
+      fireEvent.change(within(easy).getByRole('textbox'), { target: { value: DEFINITION_OF.get('mitochondria') } })
+      await user.click(screen.getByRole('button', { name: 'Submit test' }))
+      expect(await screen.findByText('50%')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Take a new test' }))
+      expect(screen.getByRole('status')).toHaveTextContent(
+        attempt < 5 ? '2 to practice · 0 mastered' : '1 to practice · 1 mastered',
+      )
+    }
+
+    first.unmount()
+    render()
+    await screen.findByText(/set up your test/i)
+    await onlyType(user, 'Written')
+    await user.click(screen.getByRole('switch', { name: 'Focus practice' }))
+    await user.click(screen.getByRole('button', { name: 'Start test' }))
+    expect(screen.getByText('ribosome')).toBeInTheDocument()
+    expect(screen.queryByText('mitochondria')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Change options' }))
+    await user.click(screen.getByRole('switch', { name: 'Focus practice' }))
+    await user.click(screen.getByRole('button', { name: 'Start test' }))
+    await user.click(screen.getByRole('button', { name: 'Submit test' }))
+    expect(await screen.findByText(/5 right · 1 wrong · 0\/5 in a row/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Take a new test' }))
+    await user.click(screen.getByRole('switch', { name: 'Focus practice' }))
+    expect(screen.getByRole('status')).toHaveTextContent('2 to practice · 0 mastered')
+  })
+
+  it('shows image-only prompts and offers picture choices when the answer cannot be typed', async () => {
+    const [picturePrompt, pictureAnswer] = makeTerms(SAMPLE_PAIRS.slice(0, 2))
+    await seedSet({ terms: [
+      { ...picturePrompt, term: '', image: PICTURE },
+      { ...pictureAnswer, definition: '', definitionImage: PICTURE },
+    ] })
+    const user = userEvent.setup()
+    render()
+    await screen.findByText(/set up your test/i)
+    await onlyType(user, 'Written')
+    await user.click(screen.getByRole('button', { name: 'Start test' }))
+
+    const written = screen.getByRole('img', { name: 'Term picture' }).closest('fieldset')!
+    expect(within(written).getByRole('textbox')).toBeInTheDocument()
+    const choice = screen.getByRole('img', { name: /option.*picture/i }).closest('button')!
+    await user.click(choice)
+    await user.click(screen.getByRole('button', { name: 'Submit test' }))
+    expect(await screen.findByText('50%')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Your answer picture' })).toHaveAttribute('src', PICTURE)
+  })
+
+  it('shows picture choices for a matching group and records each pair independently', async () => {
+    const [picturePrompt, pictureAnswer] = makeTerms(SAMPLE_PAIRS.slice(0, 2))
+    await seedSet({ terms: [
+      { ...picturePrompt, term: '', image: PICTURE },
+      { ...pictureAnswer, definition: '', definitionImage: PICTURE },
+    ] })
+    const user = userEvent.setup()
+    render()
+    await screen.findByText(/set up your test/i)
+    await onlyType(user, 'Matching')
+    await user.click(screen.getByRole('button', { name: 'Start test' }))
+
+    expect(screen.getByRole('img', { name: /prompt.*picture/i })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /answer [a-b] picture/i })).toBeInTheDocument()
+    await user.selectOptions(screen.getByRole('combobox', { name: /answer for picture/i }), picturePrompt.id)
+    await user.click(screen.getByRole('button', { name: 'Submit test' }))
+    expect(await screen.findByText('50%')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Correct answer picture' })).toHaveAttribute('src', PICTURE)
+    const rows = await loadProgress('set-1')
+    expect(rows.get(picturePrompt.id)?.test).toEqual({ correct: 1, incorrect: 0, streak: 1 })
+    expect(rows.get(pictureAnswer.id)?.test).toEqual({ correct: 0, incorrect: 1, streak: 0 })
   })
 })

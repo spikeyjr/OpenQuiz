@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import clsx from 'clsx'
@@ -10,19 +10,23 @@ import { Segmented, Toggle } from '../../components/ui/Toggle'
 import { IconCheck, IconClose } from '../../components/ui/Icon'
 import NotFound from '../NotFound'
 import { useStudySet } from '../../hooks/useStudySet'
-import { recordAnswer, recordModeStats } from '../../store/progress'
+import { recordTestResult } from '../../store/progress'
 import { useSettings } from '../../store/useSettings'
 import {
   DEFAULT_TEST_CONFIG,
+  TEST_MASTERY_STREAK,
   answerSide,
   buildTest,
+  getTestPools,
   sideText,
   totalWeight,
   type QuestionType,
   type TestConfig,
   type TestQuestion,
 } from '../../lib/buildTest'
+import { cardSideImage } from '../../lib/cardImages'
 import { grade } from '../../lib/grade'
+import type { AnswerHistory, Progress, PromptSide, Term, TermId } from '../../lib/types'
 
 
 type Answers = Record<string, string>
@@ -44,8 +48,12 @@ const TYPE_LABELS: Array<{ value: QuestionType; label: string }> = [
 
 export default function Test() {
   const { id = '' } = useParams()
+  return <TestSession key={id} id={id} />
+}
+
+function TestSession({ id }: { id: string }) {
   const navigate = useNavigate()
-  const { set, loading } = useStudySet(id, { textOnly: true })
+  const { set, progress, loading } = useStudySet(id)
   const { settings } = useSettings()
 
   const [config, setConfig] = useState<TestConfig>({
@@ -56,21 +64,35 @@ export default function Test() {
   const [answers, setAnswers] = useState<Answers>({})
   const [matches, setMatches] = useState<Matches>({})
   const [marked, setMarked] = useState<Marked | null>(null)
+  const [savedProgress, setSavedProgress] = useState<Map<TermId, Progress>>()
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(false)
+  const submitting = useRef(false)
 
-  const maxQuestions = Math.min(50, set?.terms.length ?? 0)
+  const history = savedProgress ?? progress
+  const { playable, pool, eligible } = useMemo(
+    () => getTestPools(set?.terms ?? [], config, history),
+    [set, config, history],
+  )
+  const maxQuestions = Math.min(50, eligible.length)
 
-  const start = useCallback(() => {
-    if (!set) return
-    setQuestions(buildTest(set.terms, { ...config, questionCount: Math.min(config.questionCount, maxQuestions) }))
+  function start() {
+    if (!set || !maxQuestions) return
+    const questionCount = Math.max(1, Math.min(config.questionCount, maxQuestions))
+    setQuestions(buildTest(set.terms, { ...config, questionCount }, Math.random, history))
     setAnswers({})
     setMatches({})
     setMarked(null)
-  }, [config, maxQuestions, set])
+    setSaveError(false)
+  }
 
-  const submit = useCallback(async () => {
-    if (!questions) return
+  async function submit() {
+    if (!questions || submitting.current) return
+    submitting.current = true
+    setSaving(true)
+    setSaveError(false)
     const perQuestion: Marked['perQuestion'] = new Map()
-    let correct = 0
+    const perTerm = new Map<TermId, boolean>()
 
     for (const question of questions) {
       if (question.type === 'matching') {
@@ -78,8 +100,7 @@ export default function Test() {
         for (const pair of question.prompts) {
           const ok = matches[`${question.id}:${pair.id}`] === pair.id
           results.set(pair.id, ok)
-          if (ok) correct++
-          await recordAnswer(id, pair.id, ok)
+          perTerm.set(pair.id, ok)
         }
         perQuestion.set(question.id, results)
         continue
@@ -92,41 +113,49 @@ export default function Test() {
       else ok = grade(given, question.expected, settings.typoTolerance) !== 'incorrect'
 
       perQuestion.set(question.id, ok)
-      if (ok) correct++
-      await recordAnswer(id, question.term.id, ok)
+      perTerm.set(question.term.id, ok)
     }
 
+    const correct = [...perTerm.values()].filter(Boolean).length
     const total = totalWeight(questions)
     const score = total === 0 ? 0 : Math.round((correct / total) * 100)
-    await recordModeStats(id, 'test', { score })
+    try {
+      setSavedProgress(await recordTestResult(id, perTerm, score))
+    } catch {
+      setSaveError(true)
+      return
+    } finally {
+      submitting.current = false
+      setSaving(false)
+    }
     setMarked({ correct, total, perQuestion })
     window.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [answers, id, matches, questions, settings.typoTolerance])
+  }
 
   if (loading) return <ModeLoading />
   if (!set) return <NotFound />
-  if (set.terms.length < 2) return <NotEnoughTerms setId={id} need={2} />
+  if (playable.length < 2) return <NotEnoughTerms setId={id} need={2} />
 
-  const answeredCount = questions
-    ? questions.filter((q) =>
-        q.type === 'matching'
-          ? q.prompts.every((p) => matches[`${q.id}:${p.id}`])
-          : answers[q.id] !== undefined && answers[q.id] !== '',
-      ).length
-    : 0
+  const total = questions ? totalWeight(questions) : 0
+  const answeredCount = questions?.reduce((count, q) =>
+    count + (q.type === 'matching'
+      ? q.prompts.filter((p) => matches[`${q.id}:${p.id}`]).length
+      : Number(Boolean(answers[q.id]))), 0) ?? 0
 
   return (
     <ModeChrome
       setId={id}
       title="Test"
       subtitle={set.title}
-      progress={questions && !marked ? { value: answeredCount, max: questions.length } : undefined}
+      progress={questions && !marked ? { value: answeredCount, max: total } : undefined}
     >
       <div className="mx-auto w-full max-w-[820px] flex-1 px-4 py-8 sm:px-6">
         {!questions ? (
           <ConfigScreen
             config={config}
             maxQuestions={maxQuestions}
+            eligibleCount={eligible.length}
+            masteredCount={pool.length - eligible.length}
             onChange={setConfig}
             onStart={start}
           />
@@ -136,6 +165,7 @@ export default function Test() {
             questions={questions}
             answers={answers}
             matches={matches}
+            history={history}
             onRetake={() => setQuestions(null)}
             onBack={() => navigate(`/set/${id}`)}
           />
@@ -154,6 +184,7 @@ export default function Test() {
                   question={question}
                   answers={answers}
                   matches={matches}
+                  disabled={saving}
                   onAnswer={(value) => setAnswers((a) => ({ ...a, [question.id]: value }))}
                   onMatch={(promptId, answerId) =>
                     setMatches((m) => ({ ...m, [`${question.id}:${promptId}`]: answerId }))
@@ -162,16 +193,22 @@ export default function Test() {
               ))}
             </div>
 
+            {saveError && (
+              <p role="alert" className="mt-6 text-sm font-semibold text-coral">
+                Your test couldn’t be saved. Try submitting it again.
+              </p>
+            )}
+
             <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-[var(--oq-line)] pt-6">
               <p className="text-sm text-[var(--oq-text-soft)]">
-                {answeredCount} of {questions.length} answered
+                {answeredCount} of {total} answered
               </p>
-              <div className="flex gap-3">
-                <Button type="button" variant="ghost" onClick={() => setQuestions(null)}>
+              <div className="flex flex-wrap gap-3">
+                <Button type="button" variant="ghost" onClick={() => setQuestions(null)} disabled={saving}>
                   Change options
                 </Button>
-                <Button type="submit" size="lg">
-                  Submit test
+                <Button type="submit" size="lg" disabled={saving}>
+                  {saving ? 'Saving…' : 'Submit test'}
                 </Button>
               </div>
             </div>
@@ -185,11 +222,15 @@ export default function Test() {
 function ConfigScreen({
   config,
   maxQuestions,
+  eligibleCount,
+  masteredCount,
   onChange,
   onStart,
 }: {
   config: TestConfig
   maxQuestions: number
+  eligibleCount: number
+  masteredCount: number
   onChange: (config: TestConfig) => void
   onStart: () => void
 }) {
@@ -207,32 +248,50 @@ function ConfigScreen({
       </p>
 
       <div className="mt-7 space-y-6">
-        <label className="block">
-          <span className="text-sm font-semibold">Questions</span>
-          <div className="mt-2 flex items-center gap-4">
-            <input
-              type="range"
-              min={1}
-              max={Math.max(1, maxQuestions)}
-              value={Math.min(config.questionCount, maxQuestions)}
-              onChange={(e) => onChange({ ...config, questionCount: Number(e.target.value) })}
-              className="flex-1 accent-indigo-oq"
-              aria-label="Number of questions"
-            />
-            <Input
-              type="number"
-              min={1}
-              max={maxQuestions}
-              value={Math.min(config.questionCount, maxQuestions)}
-              onChange={(e) => onChange({ ...config, questionCount: Number(e.target.value) })}
-              aria-label="Question count"
-              className="!w-20 !py-2 text-center"
-            />
-          </div>
-          <span className="mt-1 block text-xs text-[var(--oq-text-faint)]">
-            {maxQuestions} available in this set
-          </span>
-        </label>
+        <div className="rounded-xl bg-[var(--oq-surface-2)] px-4">
+          <Toggle
+            label="Focus practice"
+            hint={`Keep practicing each card until you get it right ${TEST_MASTERY_STREAK} times in a row. A miss resets its streak.`}
+            checked={config.focusPractice}
+            onChange={(focusPractice) => onChange({ ...config, focusPractice })}
+          />
+          {config.focusPractice && (
+            <p role="status" className="border-t border-[var(--oq-line)] py-3 text-xs font-semibold text-[var(--oq-text-soft)]">
+              {eligibleCount
+                ? `${eligibleCount} to practice · ${masteredCount} mastered`
+                : 'You’ve mastered every card in this selection. Turn off Focus practice for a full test.'}
+            </p>
+          )}
+        </div>
+
+        {maxQuestions > 0 && (
+          <label className="block">
+            <span className="text-sm font-semibold">Questions</span>
+            <div className="mt-2 flex items-center gap-4">
+              <input
+                type="range"
+                min={1}
+                max={maxQuestions}
+                value={Math.min(config.questionCount, maxQuestions)}
+                onChange={(e) => onChange({ ...config, questionCount: Number(e.target.value) })}
+                className="min-w-0 flex-1 accent-indigo-oq"
+                aria-label="Number of questions"
+              />
+              <Input
+                type="number"
+                min={1}
+                max={maxQuestions}
+                value={Math.min(config.questionCount, maxQuestions)}
+                onChange={(e) => onChange({ ...config, questionCount: Number(e.target.value) })}
+                aria-label="Question count"
+                className="!w-20 !py-2 text-center"
+              />
+            </div>
+            <span className="mt-1 block text-xs text-[var(--oq-text-faint)]">
+              {maxQuestions} available in this {config.focusPractice || config.starredOnly ? 'selection' : 'set'}
+            </span>
+          </label>
+        )}
 
         <fieldset>
           <legend className="text-sm font-semibold">Question types</legend>
@@ -278,7 +337,7 @@ function ConfigScreen({
         </div>
       </div>
 
-      <Button size="lg" block className="mt-8" onClick={onStart} disabled={noTypes}>
+      <Button size="lg" block className="mt-8" onClick={onStart} disabled={noTypes || !maxQuestions}>
         Start test
       </Button>
     </motion.div>
@@ -290,6 +349,7 @@ function QuestionCard({
   question,
   answers,
   matches,
+  disabled,
   onAnswer,
   onMatch,
 }: {
@@ -297,49 +357,30 @@ function QuestionCard({
   question: TestQuestion
   answers: Answers
   matches: Matches
+  disabled: boolean
   onAnswer: (value: string) => void
   onMatch: (promptId: string, answerId: string) => void
 }) {
+  const side = answerSide(question.promptSide)
   return (
     <motion.fieldset
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: Math.min(index, 8) * 0.03, duration: 0.2 }}
-      className="rounded-2xl border border-[var(--oq-line)] bg-[var(--oq-surface)] px-6 py-6 oq-shadow"
+      disabled={disabled}
+      className="min-w-0 rounded-2xl border border-[var(--oq-line)] bg-[var(--oq-surface)] px-6 py-6 oq-shadow"
     >
       <legend className="px-1 text-[11px] font-bold uppercase tracking-widest text-[var(--oq-text-faint)]">
         Question {index + 1}
       </legend>
 
       {question.type === 'matching' ? (
-        <>
-          <p className="mb-4 text-sm font-semibold">Match each prompt with its answer.</p>
-          <div className="space-y-3">
-            {question.prompts.map((prompt) => (
-              <div key={prompt.id} className="grid items-center gap-3 sm:grid-cols-2">
-                <span className="text-sm font-semibold">
-                  {sideText(prompt, question.promptSide)}
-                </span>
-                <select
-                  value={matches[`${question.id}:${prompt.id}`] ?? ''}
-                  onChange={(e) => onMatch(prompt.id, e.target.value)}
-                  aria-label={`Answer for ${sideText(prompt, question.promptSide)}`}
-                  className="rounded-lg border border-[var(--oq-line)] bg-[var(--oq-surface)] px-3 py-2.5 text-base pointer-fine:text-sm"
-                >
-                  <option value="">Choose…</option>
-                  {question.answers.map((answer) => (
-                    <option key={answer.id} value={answer.id}>
-                      {sideText(answer, answerSide(question.promptSide))}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
-          </div>
-        </>
+        <MatchingFields question={question} matches={matches} onMatch={onMatch} />
       ) : (
         <>
-          <p className="mt-1 text-lg font-semibold leading-snug">{question.prompt}</p>
+          <div className="mt-1 text-lg font-semibold leading-snug">
+            <TestSide term={question.term} side={question.promptSide} />
+          </div>
 
           {question.type === 'written' && (
             <Input
@@ -353,7 +394,7 @@ function QuestionCard({
 
           {question.type === 'choice' && (
             <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-              {question.choices.map((choice) => {
+              {question.choices.map((choice, choiceIndex) => {
                 const picked = answers[question.id] === choice.id
                 return (
                   <button
@@ -368,7 +409,7 @@ function QuestionCard({
                         : 'border-[var(--oq-line)] hover:border-indigo-oq',
                     )}
                   >
-                    {sideText(choice, answerSide(question.promptSide))}
+                    <TestSide term={choice} side={side} imageAlt={`Option ${choiceIndex + 1} picture`} />
                   </button>
                 )
               })}
@@ -377,9 +418,9 @@ function QuestionCard({
 
           {question.type === 'trueFalse' && (
             <>
-              <p className="mt-3 rounded-lg bg-[var(--oq-bg)] px-4 py-3 text-sm">
-                {question.shown}
-              </p>
+              <div className="mt-3 rounded-lg bg-[var(--oq-bg)] px-4 py-3 text-sm">
+                <TestSide term={question.shownTerm} side={side} imageAlt="Proposed answer picture" />
+              </div>
               <div className="mt-4 flex gap-3">
                 {[
                   { value: 'true', label: 'True' },
@@ -412,11 +453,85 @@ function QuestionCard({
   )
 }
 
+function TestSide({
+  term,
+  side,
+  imageAlt = `${side === 'term' ? 'Term' : 'Definition'} picture`,
+}: {
+  term: Term
+  side: PromptSide
+  imageAlt?: string
+}) {
+  const image = cardSideImage(term, side)
+  const text = sideText(term, side)
+  return (
+    <span className="grid min-w-0 gap-2">
+      {image && (
+        <img src={image} alt={imageAlt} loading="lazy" className="max-h-48 max-w-full rounded-lg object-contain" />
+      )}
+      {text.trim() && <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</span>}
+    </span>
+  )
+}
+
+function MatchingFields({
+  question,
+  matches,
+  onMatch,
+}: {
+  question: Extract<TestQuestion, { type: 'matching' }>
+  matches: Matches
+  onMatch: (promptId: string, answerId: string) => void
+}) {
+  const side = answerSide(question.promptSide)
+  const showPictures = question.answers.some((answer) => cardSideImage(answer, side))
+  const label = (index: number) => String.fromCharCode(65 + index)
+
+  return (
+    <>
+      <p className="mb-4 text-sm font-semibold">Match each prompt with its answer.</p>
+      {showPictures && (
+        <ol className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {question.answers.map((answer, index) => (
+            <li key={answer.id} className="min-w-0 rounded-lg bg-[var(--oq-bg)] p-3 text-sm">
+              <span className="mb-1 block font-bold">{label(index)}</span>
+              <TestSide term={answer} side={side} imageAlt={`Answer ${label(index)} picture`} />
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="space-y-3">
+        {question.prompts.map((prompt, index) => (
+          <label key={prompt.id} className="grid items-center gap-3 sm:grid-cols-2">
+            <span className="min-w-0 text-sm font-semibold">
+              <TestSide term={prompt} side={question.promptSide} imageAlt={`Prompt ${index + 1} picture`} />
+            </span>
+            <select
+              value={matches[`${question.id}:${prompt.id}`] ?? ''}
+              onChange={(e) => onMatch(prompt.id, e.target.value)}
+              aria-label={`Answer for ${sideText(prompt, question.promptSide).trim() || `picture ${index + 1}`}`}
+              className="min-h-11 w-full min-w-0 rounded-lg border border-[var(--oq-line)] bg-[var(--oq-surface)] px-3 py-2.5 text-base pointer-fine:text-sm"
+            >
+              <option value="">Choose…</option>
+              {question.answers.map((answer, index) => (
+                <option key={answer.id} value={answer.id}>
+                  {showPictures ? `${label(index)} · ` : ''}{sideText(answer, side) || 'Picture'}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+    </>
+  )
+}
+
 function Results({
   marked,
   questions,
   answers,
   matches,
+  history,
   onRetake,
   onBack,
 }: {
@@ -424,6 +539,7 @@ function Results({
   questions: TestQuestion[]
   answers: Answers
   matches: Matches
+  history: ReadonlyMap<TermId, Progress>
   onRetake: () => void
   onBack: () => void
 }) {
@@ -463,31 +579,32 @@ function Results({
         <AnimatePresence>
           {questions.map((question, index) => {
             const result = marked.perQuestion.get(question.id)
+            const side = answerSide(question.promptSide)
 
             if (question.type === 'matching' && result instanceof Map) {
               return (
                 <ReviewCard key={question.id} index={index} ok={[...result.values()].every(Boolean)}>
-                  <div className="mt-3 space-y-2">
+                  <div className="mt-3 divide-y divide-[var(--oq-line)]">
                     {question.prompts.map((prompt) => {
                       const pickedId = matches[`${question.id}:${prompt.id}`]
                       const picked = question.answers.find((a) => a.id === pickedId)
                       const ok = result.get(prompt.id) ?? false
-                      const side = answerSide(question.promptSide)
                       return (
-                        <div key={prompt.id} className="text-sm">
-                          <span className="font-semibold">
-                            {sideText(prompt, question.promptSide)}
-                          </span>
-                          <span className={ok ? 'text-mint' : 'text-coral'}>
-                            {' → '}
-                            {picked ? sideText(picked, side) : 'no answer'}
-                          </span>
+                        <div key={prompt.id} className="space-y-2 py-3 text-sm">
+                          <div className="font-semibold">
+                            <TestSide term={prompt} side={question.promptSide} />
+                          </div>
+                          <div className={ok ? 'text-mint' : 'text-coral'}>
+                            <span className="text-[var(--oq-text-faint)]">You said: </span>
+                            {picked ? <TestSide term={picked} side={side} /> : 'no answer'}
+                          </div>
                           {!ok && (
-                            <span className="text-[var(--oq-text-soft)]">
-                              {' (correct: '}
-                              {sideText(prompt, side)})
-                            </span>
+                            <div>
+                              <span className="text-[var(--oq-text-faint)]">Correct: </span>
+                              <TestSide term={prompt} side={side} imageAlt="Correct answer picture" />
+                            </div>
                           )}
+                          <TestRecord history={history.get(prompt.id)?.test} />
                         </div>
                       )
                     })}
@@ -499,50 +616,61 @@ function Results({
             if (question.type === 'matching') return null
             const ok = result === true
             const given = answers[question.id] ?? ''
-            const shownGiven =
-              question.type === 'choice'
-                ? (() => {
-                    const picked = question.choices.find((c) => c.id === given)
-                    return picked ? sideText(picked, answerSide(question.promptSide)) : 'no answer'
-                  })()
-                : question.type === 'trueFalse'
-                  ? given === ''
-                    ? 'no answer'
-                    : given === 'true'
-                      ? 'True'
-                      : 'False'
-                  : given || 'no answer'
+            const picked = question.type === 'choice' ? question.choices.find((c) => c.id === given) : undefined
+            const shownGiven = question.type === 'trueFalse' && given ? (given === 'true' ? 'True' : 'False') : given
 
             return (
               <ReviewCard key={question.id} index={index} ok={ok}>
-                <p className="mt-1 font-semibold">{question.prompt}</p>
+                <div className="mt-1 font-semibold">
+                  <TestSide term={question.term} side={question.promptSide} />
+                </div>
                 {question.type === 'trueFalse' && (
-                  <p className="mt-1 text-sm text-[var(--oq-text-soft)]">{question.shown}</p>
+                  <div className="mt-2 text-sm text-[var(--oq-text-soft)]">
+                    <TestSide term={question.shownTerm} side={side} imageAlt="Proposed answer picture" />
+                  </div>
                 )}
-                <p className="mt-2 text-sm">
+                <div className={clsx('mt-2 text-sm', ok ? 'text-mint' : 'text-coral')}>
                   <span className="text-[var(--oq-text-faint)]">You said: </span>
-                  <span className={ok ? 'text-mint' : 'text-coral'}>
-                    {shownGiven}
-                  </span>
-                </p>
+                  {picked ? <TestSide term={picked} side={side} imageAlt="Your answer picture" /> : shownGiven || 'no answer'}
+                </div>
                 {!ok && (
-                  <p className="mt-1 text-sm">
+                  <div className="mt-1 text-sm">
                     <span className="text-[var(--oq-text-faint)]">Correct: </span>
                     <span className="font-semibold">
                       {question.type === 'trueFalse'
-                        ? question.isTrue
-                          ? 'True'
-                          : 'False'
-                        : question.expected}
+                        ? (question.isTrue ? 'True' : 'False')
+                        : <TestSide term={question.term} side={side} imageAlt="Correct answer picture" />}
                     </span>
-                  </p>
+                  </div>
                 )}
+                {ok && question.type === 'written' && cardSideImage(question.term, side) && (
+                  <div className="mt-2 text-sm">
+                    <TestSide term={question.term} side={side} imageAlt="Correct answer picture" />
+                  </div>
+                )}
+                {question.type === 'trueFalse' && !question.isTrue && (
+                  <div className="mt-2 text-sm">
+                    <span className="text-[var(--oq-text-faint)]">Matching answer: </span>
+                    <TestSide term={question.term} side={side} imageAlt="Correct answer picture" />
+                  </div>
+                )}
+                <TestRecord history={history.get(question.term.id)?.test} />
               </ReviewCard>
             )
           })}
         </AnimatePresence>
       </div>
     </div>
+  )
+}
+
+function TestRecord({ history }: { history?: AnswerHistory }) {
+  if (!history) return null
+  return (
+    <p className="mt-3 text-xs font-medium text-[var(--oq-text-soft)]">
+      Test record · {history.correct} right · {history.incorrect} wrong ·{' '}
+      {history.streak >= TEST_MASTERY_STREAK ? 'Mastered' : `${history.streak}/${TEST_MASTERY_STREAK} in a row`}
+    </p>
   )
 }
 

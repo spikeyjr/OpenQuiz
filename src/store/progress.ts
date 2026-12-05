@@ -24,6 +24,28 @@ export function recordAnswer(setId: SetId, termId: TermId, correct: boolean): Pr
   return updateProgress(setId, termId, (existing) => applyAnswer(existing, correct))
 }
 
+export function recordTestResult(
+  setId: SetId,
+  answers: ReadonlyMap<TermId, boolean>,
+  score: number,
+): Promise<Map<TermId, Progress>> {
+  return db.transaction('rw', db.progress, db.modeStats, async () => {
+    for (const [termId, correct] of answers) {
+      const existing = (await db.progress.get([setId, termId])) ?? emptyProgress(setId, termId)
+      await db.progress.put({
+        ...applyAnswer(existing, correct),
+        test: {
+          correct: (existing.test?.correct ?? 0) + Number(correct),
+          incorrect: (existing.test?.incorrect ?? 0) + Number(!correct),
+          streak: correct ? (existing.test?.streak ?? 0) + 1 : 0,
+        },
+      })
+    }
+    await recordModeStats(setId, 'test', { score })
+    return loadProgress(setId)
+  })
+}
+
 /**
  * Replay an answer as correct from the state *before* it was graded, so
  * "I was right" erases the miss instead of stacking a promotion on top of

@@ -86,6 +86,21 @@ describe('buildTest', () => {
     }
   })
 
+  it('treats two different picture-only answers as different in true/false', () => {
+    const first = { ...terms[0], definition: '', definitionImage: 'data:image/png;base64,AA==' }
+    const second = { ...terms[1], definition: '', definitionImage: 'data:image/png;base64,AQ==' }
+    const questions = buildTest([first, second], config({
+      types: { written: false, choice: false, trueFalse: true, matching: false },
+    }), () => 0.75)
+    expect(questions).toHaveLength(2)
+    for (const question of questions) {
+      expect(question).toMatchObject({ type: 'trueFalse', isTrue: false })
+      if (question.type === 'trueFalse') {
+        expect(question.shownTerm.definitionImage).not.toBe(question.term.definitionImage)
+      }
+    }
+  })
+
   it('groups matching questions and counts each pair separately', () => {
     const questions = buildTest(
       terms,
