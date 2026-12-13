@@ -133,7 +133,7 @@ describe('Test', () => {
     expect(await screen.findByText(/set up your test/i)).toBeInTheDocument()
   })
 
-  it('narrows focused retakes after five right and brings a card back after a later miss', async () => {
+  it('narrows focused retakes after three right and brings a card back after a later miss', async () => {
     await seedSet({ terms: makeTerms(SAMPLE_PAIRS.slice(0, 2)) })
     await recordAnswer('set-1', 't1', true)
     const user = userEvent.setup()
@@ -142,15 +142,15 @@ describe('Test', () => {
     await onlyType(user, 'Written')
     await user.click(screen.getByRole('switch', { name: 'Focus practice' }))
 
-    for (let attempt = 1; attempt <= 5; attempt++) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
       await user.click(screen.getByRole('button', { name: 'Start test' }))
-      const easy = screen.getByText('mitochondria').closest('fieldset')!
+      const easy = (await screen.findByText('mitochondria')).closest('fieldset')!
       fireEvent.change(within(easy).getByRole('textbox'), { target: { value: DEFINITION_OF.get('mitochondria') } })
       await user.click(screen.getByRole('button', { name: 'Submit test' }))
       expect(await screen.findByText('50%')).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Take a new test' }))
       expect(screen.getByRole('status')).toHaveTextContent(
-        attempt < 5 ? '2 to practice · 0 mastered' : '1 to practice · 1 mastered',
+        attempt < 3 ? '2 to practice · 0 mastered' : '1 to practice · 1 mastered',
       )
     }
 
@@ -160,16 +160,51 @@ describe('Test', () => {
     await onlyType(user, 'Written')
     await user.click(screen.getByRole('switch', { name: 'Focus practice' }))
     await user.click(screen.getByRole('button', { name: 'Start test' }))
-    expect(screen.getByText('ribosome')).toBeInTheDocument()
+    expect(await screen.findByText('ribosome')).toBeInTheDocument()
     expect(screen.queryByText('mitochondria')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Change options' }))
     await user.click(screen.getByRole('switch', { name: 'Focus practice' }))
     await user.click(screen.getByRole('button', { name: 'Start test' }))
     await user.click(screen.getByRole('button', { name: 'Submit test' }))
-    expect(await screen.findByText(/5 right · 1 wrong · 0\/5 in a row/)).toBeInTheDocument()
+    expect(await screen.findByText(/3 right · 1 wrong · 0\/3 in a row/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Take a new test' }))
     await user.click(screen.getByRole('switch', { name: 'Focus practice' }))
     expect(screen.getByRole('status')).toHaveTextContent('2 to practice · 0 mastered')
+  })
+
+  it('finishes the current focus round across retakes and reopening before any cards repeat', async () => {
+    await seedSet({ terms: makeTerms(SAMPLE_PAIRS.slice(0, 5)) })
+    const user = userEvent.setup()
+    const openFocus = async () => {
+      const view = renderAtSetRoute(<Test initialFocusPractice />, 'focus')
+      expect(await screen.findByRole('switch', { name: 'Focus practice' })).toBeChecked()
+      await onlyType(user, 'Written')
+      await setCount(user, 2)
+      return view
+    }
+    const startBatch = async () => {
+      await user.click(screen.getByRole('button', { name: 'Start test' }))
+      await screen.findByText('Question 1')
+      return SAMPLE_PAIRS.filter(([prompt]) => screen.queryByText(prompt)).map(([prompt]) => prompt)
+    }
+
+    const first = await openFocus()
+    const firstBatch = await startBatch()
+    expect(firstBatch).toHaveLength(2)
+    first.unmount()
+
+    await openFocus()
+    const secondBatch = await startBatch()
+    expect(secondBatch).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: 'Submit test' }))
+    await user.click(await screen.findByRole('button', { name: 'Take a new test' }))
+    expect(screen.getByText('1 available in this round')).toBeInTheDocument()
+    const lastBatch = await startBatch()
+    expect(lastBatch).toHaveLength(1)
+    expect(new Set([...firstBatch, ...secondBatch, ...lastBatch]).size).toBe(5)
+
+    await user.click(screen.getByRole('button', { name: 'Change options' }))
+    expect(await startBatch()).toHaveLength(2)
   })
 
   it('shows image-only prompts and offers picture choices when the answer cannot be typed', async () => {

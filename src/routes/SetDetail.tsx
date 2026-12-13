@@ -13,6 +13,7 @@ import { ProgressBar } from '../components/ui/Progress'
 import { Segmented } from '../components/ui/Toggle'
 import {
   IconEdit,
+  IconFlag,
   IconMore,
   IconShare,
   IconSound,
@@ -142,7 +143,12 @@ export default function SetDetail() {
       )}
 
       <section className="mt-8">
-        <h2 className="mb-3 text-lg font-bold sm:mb-4">Study modes</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 sm:mb-4">
+          <h2 className="text-lg font-bold">Study modes</h2>
+          <ButtonLink to={`/set/${set.id}/focus`} size="sm" variant="secondary" icon={<IconFlag />}>
+            Focus practice
+          </ButtonLink>
+        </div>
         <ModeTiles setId={set.id} />
         {set.terms.some(hasImageOnlySide) && (
           <p className="mt-3 text-sm text-[var(--oq-text-soft)]">

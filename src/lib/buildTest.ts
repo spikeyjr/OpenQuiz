@@ -62,7 +62,7 @@ export type TestQuestion =
   | MatchingQuestion
 
 export const MATCHING_GROUP_SIZE = 5
-export const TEST_MASTERY_STREAK = 5
+export const TEST_MASTERY_STREAK = 3
 
 /** The side an answer is displayed on, given the side the prompt uses. */
 export function answerSide(promptSide: PromptSide): PromptSide {
@@ -87,7 +87,18 @@ export function getTestPools(
   const eligible = config.focusPractice
     ? pool.filter((term) => (progress?.get(term.id)?.test?.streak ?? 0) < TEST_MASTERY_STREAK)
     : pool
-  return { playable, pool, eligible }
+  if (!config.focusPractice) return { playable, pool, eligible, available: eligible }
+
+  const selection = starred.length > 0 ? 'starred' : 'all'
+  const lastRound = (term: Term) => progress?.get(term.id)?.focusRounds?.[selection] ?? 0
+  // Include mastered cards when finding the current round so mastery doesn't rewind it.
+  const current = pool.reduce((round, term) => Math.max(round, lastRound(term)), 0)
+  const remaining = eligible.filter((term) => lastRound(term) < current)
+  return {
+    playable, pool, eligible,
+    available: remaining.length ? remaining : eligible,
+    focusRound: { selection, number: remaining.length ? current : current + 1 },
+  }
 }
 
 function sameAnswer(a: Term, b: Term, side: PromptSide): boolean {
@@ -106,11 +117,11 @@ export function buildTest(
   rng: () => number = Math.random,
   progress?: ReadonlyMap<TermId, Progress>,
 ): TestQuestion[] {
-  const { playable, pool, eligible } = getTestPools(terms, config, progress)
+  const { playable, pool, available } = getTestPools(terms, config, progress)
   const enabled = (Object.keys(config.types) as QuestionType[]).filter((t) => config.types[t])
-  if (enabled.length === 0 || eligible.length === 0) return []
+  if (enabled.length === 0 || available.length === 0) return []
 
-  const picked = shuffle(eligible, rng).slice(0, config.questionCount)
+  const picked = shuffle(available, rng).slice(0, config.questionCount)
 
   // Multiple choice and true/false need distractors to be meaningful.
   const usable = enabled.filter((type) => {

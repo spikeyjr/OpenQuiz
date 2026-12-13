@@ -53,6 +53,7 @@ export default function App() {
         <Route path="set/:id/write" element={<Write />} />
         <Route path="set/:id/spell" element={<Spell />} />
         <Route path="set/:id/test" element={<Test />} />
+        <Route path="set/:id/focus" element={<Test initialFocusPractice />} />
         <Route path="set/:id/match" element={<Match />} />
         <Route path="set/:id/gravity" element={<Gravity />} />
         <Route path="*" element={<NotFound />} />

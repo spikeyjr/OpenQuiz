@@ -10,7 +10,7 @@ import { Segmented, Toggle } from '../../components/ui/Toggle'
 import { IconCheck, IconClose } from '../../components/ui/Icon'
 import NotFound from '../NotFound'
 import { useStudySet } from '../../hooks/useStudySet'
-import { recordTestResult } from '../../store/progress'
+import { recordTestResult, startFocusTest } from '../../store/progress'
 import { useSettings } from '../../store/useSettings'
 import {
   DEFAULT_TEST_CONFIG,
@@ -46,12 +46,12 @@ const TYPE_LABELS: Array<{ value: QuestionType; label: string }> = [
   { value: 'matching', label: 'Matching' },
 ]
 
-export default function Test() {
+export default function Test({ initialFocusPractice = false }: { initialFocusPractice?: boolean }) {
   const { id = '' } = useParams()
-  return <TestSession key={id} id={id} />
+  return <TestSession key={`${id}:${initialFocusPractice}`} id={id} initialFocusPractice={initialFocusPractice} />
 }
 
-function TestSession({ id }: { id: string }) {
+function TestSession({ id, initialFocusPractice }: { id: string; initialFocusPractice: boolean }) {
   const navigate = useNavigate()
   const { set, progress, loading } = useStudySet(id)
   const { settings } = useSettings()
@@ -59,6 +59,7 @@ function TestSession({ id }: { id: string }) {
   const [config, setConfig] = useState<TestConfig>({
     ...DEFAULT_TEST_CONFIG,
     promptSide: settings.promptSide,
+    focusPractice: initialFocusPractice,
   })
   const [questions, setQuestions] = useState<TestQuestion[] | null>(null)
   const [answers, setAnswers] = useState<Answers>({})
@@ -67,19 +68,40 @@ function TestSession({ id }: { id: string }) {
   const [savedProgress, setSavedProgress] = useState<Map<TermId, Progress>>()
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(false)
-  const submitting = useRef(false)
+  const [starting, setStarting] = useState(false)
+  const [startError, setStartError] = useState(false)
+  const busy = useRef(false)
 
   const history = savedProgress ?? progress
-  const { playable, pool, eligible } = useMemo(
+  const { playable, pool, eligible, available } = useMemo(
     () => getTestPools(set?.terms ?? [], config, history),
     [set, config, history],
   )
-  const maxQuestions = Math.min(50, eligible.length)
+  const maxQuestions = Math.min(50, available.length)
 
-  function start() {
-    if (!set || !maxQuestions) return
+  async function start() {
+    if (!set || !maxQuestions || busy.current) return
     const questionCount = Math.max(1, Math.min(config.questionCount, maxQuestions))
-    setQuestions(buildTest(set.terms, { ...config, questionCount }, Math.random, history))
+    const options = { ...config, questionCount }
+    setStartError(false)
+    if (config.focusPractice) {
+      busy.current = true
+      setStarting(true)
+      try {
+        const next = await startFocusTest(id, set.terms, options)
+        setSavedProgress(next.progress)
+        if (!next.questions.length) return
+        setQuestions(next.questions)
+      } catch {
+        setStartError(true)
+        return
+      } finally {
+        busy.current = false
+        setStarting(false)
+      }
+    } else {
+      setQuestions(buildTest(set.terms, options))
+    }
     setAnswers({})
     setMatches({})
     setMarked(null)
@@ -87,8 +109,8 @@ function TestSession({ id }: { id: string }) {
   }
 
   async function submit() {
-    if (!questions || submitting.current) return
-    submitting.current = true
+    if (!questions || busy.current) return
+    busy.current = true
     setSaving(true)
     setSaveError(false)
     const perQuestion: Marked['perQuestion'] = new Map()
@@ -125,7 +147,7 @@ function TestSession({ id }: { id: string }) {
       setSaveError(true)
       return
     } finally {
-      submitting.current = false
+      busy.current = false
       setSaving(false)
     }
     setMarked({ correct, total, perQuestion })
@@ -145,7 +167,7 @@ function TestSession({ id }: { id: string }) {
   return (
     <ModeChrome
       setId={id}
-      title="Test"
+      title={config.focusPractice ? 'Focus practice' : 'Test'}
       subtitle={set.title}
       progress={questions && !marked ? { value: answeredCount, max: total } : undefined}
     >
@@ -156,6 +178,8 @@ function TestSession({ id }: { id: string }) {
             maxQuestions={maxQuestions}
             eligibleCount={eligible.length}
             masteredCount={pool.length - eligible.length}
+            starting={starting}
+            startError={startError}
             onChange={setConfig}
             onStart={start}
           />
@@ -224,6 +248,8 @@ function ConfigScreen({
   maxQuestions,
   eligibleCount,
   masteredCount,
+  starting,
+  startError,
   onChange,
   onStart,
 }: {
@@ -231,8 +257,10 @@ function ConfigScreen({
   maxQuestions: number
   eligibleCount: number
   masteredCount: number
+  starting: boolean
+  startError: boolean
   onChange: (config: TestConfig) => void
-  onStart: () => void
+  onStart: () => Promise<void>
 }) {
   const noTypes = !Object.values(config.types).some(Boolean)
 
@@ -244,10 +272,12 @@ function ConfigScreen({
     >
       <h1 className="text-2xl font-extrabold">Set up your test</h1>
       <p className="mt-1.5 text-sm text-[var(--oq-text-soft)]">
-        Questions are generated fresh each time, and no term is used twice.
+        {config.focusPractice
+          ? 'See every card in practice once before any repeat.'
+          : 'Questions are generated fresh each time, and no term is used twice.'}
       </p>
 
-      <div className="mt-7 space-y-6">
+      <fieldset disabled={starting} className="mt-7 min-w-0 space-y-6">
         <div className="rounded-xl bg-[var(--oq-surface-2)] px-4">
           <Toggle
             label="Focus practice"
@@ -288,7 +318,7 @@ function ConfigScreen({
               />
             </div>
             <span className="mt-1 block text-xs text-[var(--oq-text-faint)]">
-              {maxQuestions} available in this {config.focusPractice || config.starredOnly ? 'selection' : 'set'}
+              {maxQuestions} available in this {config.focusPractice ? 'round' : config.starredOnly ? 'selection' : 'set'}
             </span>
           </label>
         )}
@@ -335,10 +365,15 @@ function ConfigScreen({
             onChange={(starredOnly) => onChange({ ...config, starredOnly })}
           />
         </div>
-      </div>
+      </fieldset>
 
-      <Button size="lg" block className="mt-8" onClick={onStart} disabled={noTypes || !maxQuestions}>
-        Start test
+      {startError && (
+        <p role="alert" className="mt-6 text-sm font-semibold text-coral">
+          Focus practice couldn’t start. Try again.
+        </p>
+      )}
+      <Button size="lg" block className="mt-8" onClick={() => void onStart()} disabled={starting || noTypes || !maxQuestions}>
+        {starting ? 'Starting…' : 'Start test'}
       </Button>
     </motion.div>
   )
@@ -394,25 +429,15 @@ function QuestionCard({
 
           {question.type === 'choice' && (
             <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-              {question.choices.map((choice, choiceIndex) => {
-                const picked = answers[question.id] === choice.id
-                return (
-                  <button
-                    key={choice.id}
-                    type="button"
-                    onClick={() => onAnswer(choice.id)}
-                    aria-pressed={picked}
-                    className={clsx(
-                      'rounded-xl border-2 px-4 py-3 text-left text-sm font-medium transition-colors',
-                      picked
-                        ? 'border-indigo-oq bg-indigo-soft'
-                        : 'border-[var(--oq-line)] hover:border-indigo-oq',
-                    )}
-                  >
-                    <TestSide term={choice} side={side} imageAlt={`Option ${choiceIndex + 1} picture`} />
-                  </button>
-                )
-              })}
+              {question.choices.map((choice, choiceIndex) => (
+                <TestOption
+                  key={choice.id}
+                  selected={answers[question.id] === choice.id}
+                  onSelect={() => onAnswer(choice.id)}
+                >
+                  <TestSide term={choice} side={side} imageAlt={`Option ${choiceIndex + 1} picture`} />
+                </TestOption>
+              ))}
             </div>
           )}
 
@@ -425,31 +450,58 @@ function QuestionCard({
                 {[
                   { value: 'true', label: 'True' },
                   { value: 'false', label: 'False' },
-                ].map((option) => {
-                  const picked = answers[question.id] === option.value
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => onAnswer(option.value)}
-                      aria-pressed={picked}
-                      className={clsx(
-                        'flex-1 rounded-xl border-2 px-4 py-3 text-sm font-bold transition-colors',
-                        picked
-                          ? 'border-indigo-oq bg-indigo-soft'
-                          : 'border-[var(--oq-line)] hover:border-indigo-oq',
-                      )}
-                    >
-                      {option.label}
-                    </button>
-                  )
-                })}
+                ].map((option) => (
+                  <TestOption
+                    key={option.value}
+                    selected={answers[question.id] === option.value}
+                    onSelect={() => onAnswer(option.value)}
+                    className="flex-1 font-bold"
+                  >
+                    {option.label}
+                  </TestOption>
+                ))}
               </div>
             </>
           )}
         </>
       )}
     </motion.fieldset>
+  )
+}
+
+function TestOption({
+  selected,
+  onSelect,
+  className,
+  children,
+}: {
+  selected: boolean
+  onSelect: () => void
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={clsx(
+        'flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left text-sm transition-colors',
+        selected ? 'border-indigo-oq/70' : 'border-[var(--oq-line)] hover:border-[var(--oq-text-faint)]',
+        className ?? 'font-medium',
+      )}
+    >
+      {children}
+      <span
+        aria-hidden="true"
+        className={clsx(
+          'grid size-5 shrink-0 place-items-center rounded-full border',
+          selected ? 'border-indigo-oq bg-indigo-oq text-white' : 'border-[var(--oq-text-faint)]',
+        )}
+      >
+        {selected && <IconCheck width={13} height={13} />}
+      </span>
+    </button>
   )
 }
 

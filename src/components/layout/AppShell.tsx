@@ -9,7 +9,7 @@ import { listSets } from '../../store/sets'
 
 /** Chromeless routes: study modes take over the whole viewport, and the
  *  landing page carries its own header. */
-const FULL_BLEED = /\/set\/[^/]+\/(flashcards|learn|write|spell|test|match|gravity)/
+const FULL_BLEED = /\/set\/[^/]+\/(flashcards|learn|write|spell|test|focus|match|gravity)/
 
 function isChromeless(pathname: string): boolean {
   return pathname === '/' || FULL_BLEED.test(pathname)

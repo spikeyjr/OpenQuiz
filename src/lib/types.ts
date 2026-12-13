@@ -56,6 +56,8 @@ export interface Progress {
   known?: boolean
   flashcards?: FlashcardAnswers
   test?: AnswerHistory
+  /** Last round this card appeared in, for each Focus practice selection. */
+  focusRounds?: { all?: number; starred?: number }
 }
 
 export type StudyMode =
