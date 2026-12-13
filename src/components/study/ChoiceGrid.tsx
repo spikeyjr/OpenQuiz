@@ -38,10 +38,12 @@ export function ChoiceGrid({ choices, side, state, disabled, onPick }: ChoiceGri
             whileTap={answered ? undefined : { scale: 0.99 }}
             className={clsx(
               'flex min-h-[76px] items-center gap-3 rounded-xl border-2 px-5 py-4 text-left transition-colors',
-              'bg-[var(--oq-surface)] disabled:cursor-default',
-              isCorrect && 'border-mint bg-mint-soft',
-              isWrongPick && 'animate-shake border-coral bg-coral-soft',
-              !isCorrect && !isWrongPick && 'border-[var(--oq-line)] hover:border-indigo-oq',
+              'disabled:cursor-default',
+              isCorrect && 'border-mint bg-mint-soft text-navy',
+              isWrongPick && 'animate-shake border-coral bg-coral-soft text-navy',
+              !isCorrect &&
+                !isWrongPick &&
+                'border-[var(--oq-line)] bg-[var(--oq-surface)] hover:border-indigo-oq',
               answered && !isCorrect && !isWrongPick && 'opacity-55',
             )}
           >
@@ -49,9 +51,9 @@ export function ChoiceGrid({ choices, side, state, disabled, onPick }: ChoiceGri
               className={clsx(
                 'grid h-6 w-6 shrink-0 place-items-center rounded-md text-xs font-bold',
                 isCorrect
-                  ? 'bg-mint text-white'
+                  ? 'bg-mint text-navy'
                   : isWrongPick
-                    ? 'bg-coral text-white'
+                    ? 'bg-coral text-navy'
                     : 'bg-[var(--oq-bg)] text-[var(--oq-text-faint)]',
               )}
             >
